@@ -10,7 +10,7 @@
       "output": "single",
       "bundler": "metro"
     },
-    "plugins": ["expo-router", "expo-font"],
+    "plugins": ["./plugins/with-scene-lifecycle", "expo-router", "expo-font"],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

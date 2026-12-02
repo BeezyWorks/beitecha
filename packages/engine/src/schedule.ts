@@ -351,10 +351,14 @@ export class Calendar {
       // Untimed only means something when it can be said ("after Shacharis"); else fall back to the time.
       if (r.untimed && relative && relative.position !== 'between') o.untimed = true
     }
-    // An untimed event sits just below the minyan it follows.
-    return out.sort(
-      (a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity) || Number(!!a.untimed) - Number(!!b.untimed),
-    )
+    // An untimed event sits just below the one it follows, which may be untimed itself (Kiddush, then a shiur).
+    const depth = (o: Occurrence, seen = new Set<Occurrence>()): number => {
+      if (!o.untimed || seen.has(o)) return 0
+      seen.add(o)
+      const anchor = out.find((x) => x.eventId === o.relative!.anchors[0].eventId)
+      return anchor ? 1 + depth(anchor, seen) : 1
+    }
+    return out.sort((a, b) => (a.minutes ?? Infinity) - (b.minutes ?? Infinity) || depth(a) - depth(b))
   }
 
   notices(date: DateString): Notice[] {

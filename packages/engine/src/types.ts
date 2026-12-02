@@ -580,7 +580,7 @@ export const AUDIENCES = ['everyone', 'men', 'women', 'kids', 'teens'] as const
 export type Audience = (typeof AUDIENCES)[number]
 
 /**
- * How people say when something is, by the minyanim around it: "after Maariv", "before Mincha",
+ * How people say when something is, by the events around it: "after Maariv", "after Kiddush",
  * "between Mincha and Maariv". Event ids.
  */
 export type RelativeTo = { after: string } | { before: string } | { between: [string, string] }
@@ -602,8 +602,8 @@ export interface Rule {
    */
   relative?: RelativeTo | null
   /**
-   * No clock time at all: the event just follows another ("after Shacharis"). Needs `relative` to be an
-   * `after`/`before` of a minyan, and `time` to be that minyan (`{ event }`), which only places it in the list.
+   * No clock time at all: the event just follows another ("after Shacharis", "after Kiddush"). Needs `relative` to
+   * be an `after`/`before` of an event, and `time` to be that event (`{ event }`), which only places it in the list.
    */
   untimed?: boolean
   note?: Localized

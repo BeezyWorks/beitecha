@@ -876,6 +876,21 @@ describe('saying times', () => {
     expect(t.relative(day.events[i + 1].relative!)).toBe('after Maariv')
   })
 
+  it('lets a shiur follow an event that has no time itself', () => {
+    const follow = (id: string, kind: EventDef['kind'], after: string): EventDef => ({
+      id,
+      name: { en: id },
+      kind,
+      rules: [{ time: { event: after }, relative: { after }, untimed: true }],
+    })
+    // Listed before the Kiddush it follows, so the order can't come from the schedule's.
+    const events = [follow('parsha', 'shiur', 'kiddush'), ...sampleSchedule.events, follow('kiddush', 'other', 'maariv')]
+    const day = computeDay({ ...sampleSchedule, events }, '2026-10-29')
+    const i = day.events.findIndex((e) => e.eventId === 'maariv')
+    expect(day.events.slice(i + 1, i + 3).map((e) => e.eventId)).toEqual(['kiddush', 'parsha'])
+    expect(t.relative(day.events[i + 2].relative!)).toBe('after kiddush')
+  })
+
   it('in Hebrew', () => {
     const he = makeT('he')
     const day = computeDay(sampleSchedule, '2026-10-29')

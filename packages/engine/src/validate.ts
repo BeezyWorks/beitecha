@@ -152,7 +152,7 @@ export function validate(schedule: Schedule, from: DateString, days = 400): Issu
         if (!zmanim.has(ref)) issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} uses unknown zman "${ref}"` })
       }
       if (rule.untimed && (!rule.relative || 'between' in rule.relative)) {
-        issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} has no time, so it needs to be "after" or "before" a minyan` })
+        issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} has no time, so it needs to be "after" or "before" another event` })
       }
       for (const ref of rule.relative ? relativeRefs(rule.relative) : []) {
         if (!known.has(ref)) issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} is said by unknown event "${ref}"` })

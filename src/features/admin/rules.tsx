@@ -236,8 +236,11 @@ export function SaidEditor({
     const { relative: _, untimed: __, ...rest } = rule
     onChange(relative === undefined ? rest : { ...rest, relative })
   }
-  const minyanim = events.filter((e) => e.kind === 'tefila')
-  /** No time at all: it's listed right below this minyan and just says "after" it. */
+  // Anything can be followed (a Kiddush, another shiur); minyanim are offered first.
+  const anchors = [...events].sort(
+    (a, b) => Number(b.kind === 'tefila') - Number(a.kind === 'tefila'),
+  )
+  /** No time at all: it's listed right below this event and just says "after" it. */
   const followAfter = (id: string) =>
     onChange({ ...rule, time: { event: id }, relative: { after: id }, untimed: true })
   const followed =
@@ -249,7 +252,7 @@ export function SaidEditor({
   const auto = rule.time ? derivedRelative(rule.time) : undefined
   const anchor = auto && ('after' in auto ? auto.after : 'before' in auto ? auto.before : undefined)
   const autoText = anchor && `${auto && 'after' in auto ? 'after' : 'before'} ${nameOf(anchor)}`
-  const options = minyanim.map((e) => ({ value: e.id, label: adminLabel(e) }))
+  const options = anchors.map((e) => ({ value: e.id, label: adminLabel(e) }))
   return (
     <Stack gap="xs">
       <Text variant="label" color={SemanticColor.TextSecondary}>
@@ -271,16 +274,16 @@ export function SaidEditor({
           options={[
             { key: 'auto', label: autoText ? `“${autoText}”` : 'Just the time' },
             ...(autoText ? [{ key: 'none', label: 'Just the time' }] : []),
-            ...(minyanim.length > 1 ? [{ key: 'between', label: 'Between two minyanim' }] : []),
-            ...(minyanim.length ? [{ key: 'untimed', label: 'No time, just “after”' }] : []),
+            ...(anchors.length > 1 ? [{ key: 'between', label: 'Between two events' }] : []),
+            ...(anchors.length ? [{ key: 'untimed', label: 'No time, just “after”' }] : []),
           ]}
           value={form.mode === 'none' && !autoText ? 'auto' : form.mode}
           onChange={(k) =>
             k === 'untimed'
-              ? followAfter(minyanim[0].id)
+              ? followAfter(anchors[0].id)
               : set(
                   k === 'between'
-                    ? { mode: 'between', between: [minyanim[0].id, minyanim[1].id] }
+                    ? { mode: 'between', between: [anchors[0].id, anchors[1].id] }
                     : k === 'none'
                       ? { mode: 'none' }
                       : { mode: 'auto' },
@@ -335,7 +338,11 @@ export function ruleDays(rule: Rule, index: number, count: number): string {
 
 export function ruleTime(rule: Rule, event: EventDef, events: EventDef[]): string {
   if (rule.time === null) return `No ${adminLabel(event) || 'event'}`
-  if (rule.untimed) return 'No time, just “after” a minyan'
+  if (rule.untimed) {
+    const id = rule.relative && 'after' in rule.relative ? rule.relative.after : undefined
+    const anchor = events.find((e) => e.id === id)
+    return anchor ? `No time, just “after ${adminLabel(anchor)}”` : 'No time'
+  }
   return describeTime(rule.time, events)
 }
 

@@ -6,6 +6,8 @@ import {
   DEFAULT_SHABBOS_ZMANIM,
   type BulletinBand,
   type Schedule,
+  eventsOffBulletin,
+  noticeOnBulletin,
   type ShulContact,
   type ShulProfile,
   ZMAN_LABELS,
@@ -32,9 +34,12 @@ export function useWeek(
   const { from, to } = range
   const count = spanOf(range)
   // The day before comes along: a range may start on Shabbos, whose Friday is outside it.
-  const all = useDays(schedule, addDays(from, -1), count + 1)
+  const computed = useDays(schedule, addDays(from, -1), count + 1)
   return useMemo(() => {
-    if (!schedule || !profile || all.length < count + 1) return null
+    if (!schedule || !profile || computed.length < count + 1) return null
+    // Left off after computing, so times hung on a hidden event ("after Kiddush") still work out.
+    const off = eventsOffBulletin(schedule)
+    const all = computed.map((d) => ({ ...d, events: d.events.filter((e) => !off.has(e.eventId)) }))
     const days = all.slice(1)
     const print = schedule.settings.print ?? {}
     const on = (flag: boolean | undefined) => flag !== false
@@ -44,11 +49,13 @@ export function useWeek(
       days,
       notices: on(print.notices)
         ? schedule.notices
-            .filter((n) => (n.to ?? n.from) >= from && n.from <= to)
+            .filter((n) => (n.to ?? n.from) >= from && n.from <= to && noticeOnBulletin(n, off))
             .sort((a, b) => a.from.localeCompare(b.from))
         : [],
       categories: schedule.settings.noticeCategories,
-      comingUp: on(print.comingUp) ? new Calendar(schedule).announced(from, count) : [],
+      comingUp: on(print.comingUp)
+        ? new Calendar(schedule).announced(from, count).filter((c) => !off.has(c.event.eventId))
+        : [],
       contact: on(print.contact) ? schedule.settings.contact : undefined,
       cholim: on(print.cholim) ? (schedule.cholim ?? []) : [],
       yahrzeits: on(print.yahrzeits)
@@ -92,7 +99,7 @@ export function useWeek(
       header: print.header,
       footer: withContact(print.footer, on(print.contact) ? schedule.settings.contact : undefined),
     }
-  }, [slug, profile, schedule, from, to, count, all])
+  }, [slug, profile, schedule, from, to, count, computed])
 }
 
 /** The footer with the shul's contact info under whatever it doesn't say itself. */

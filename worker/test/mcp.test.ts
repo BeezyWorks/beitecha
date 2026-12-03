@@ -328,6 +328,7 @@ describe('protocol', () => {
         'retime_event',
         'add_note',
         'create_event',
+        'set_on_bulletin',
         'add_yahrzeit',
         'add_birthday',
         'add_anniversary',
@@ -639,6 +640,27 @@ describe('tools', () => {
     )
     expect(approved.status).toBe(200)
     expect((await schedule(slug2)).notices).toHaveLength(1)
+  })
+
+  it('keeps an event or a notice off the bulletin', async () => {
+    const owner = user('owner')
+    const slug = await newShul(owner)
+    const notice = await tool(owner, 'add_notice', { kind: 'announcement', text: 'Blood drive' })
+    const noticeId = (await schedule(slug)).notices[0].id
+    expect(notice.isError).toBe(false)
+    const off = await tool(owner, 'set_on_bulletin', { noticeId, show: false })
+    expect(off.text).toContain('off the bulletin. Live now.')
+    expect((await schedule(slug)).notices[0].hideFromBulletin).toBe(true)
+    expect((await tool(owner, 'list_notices', {})).text).toContain('not on the bulletin')
+
+    const date = todayIn((await schedule(slug)).settings.location.timeZone)
+    await tool(owner, 'create_event', { name: 'Blood drive', date, time: '23:30' })
+    const added = (await schedule(slug)).exceptions.find((x: any) => x.type === 'add') as any
+    const hidden = await tool(owner, 'set_on_bulletin', { eventId: added.event.id, show: false })
+    expect(hidden.text).toContain('"Blood drive": off the bulletin. Live now.')
+    expect((await tool(owner, 'get_upcoming', {})).text).toContain('not on the bulletin')
+    await tool(owner, 'set_on_bulletin', { eventId: added.event.id, show: true })
+    expect((await tool(owner, 'get_upcoming', {})).text).not.toContain('not on the bulletin')
   })
 
   it('undoes its own change', async () => {

@@ -117,6 +117,10 @@ export type Operation =
       link?: string | null
     }
   | { op: 'notice.delete'; id: string }
+  /** Whether the printed bulletin has a notice (not a sponsorship). */
+  | { op: 'notice.bulletin'; id: string; hidden: boolean }
+  /** Whether the printed bulletin has an event, every time it happens: `eventId`, or a `ref` of one of its days. */
+  | ({ op: 'event.bulletin'; hidden: boolean } & Pick<EventTarget, 'ref' | 'eventId'>)
   | ({ op: 'change.cancel'; note?: TextInput } & EventTarget)
   | ({ op: 'change.retime'; time: string; note?: TextInput } & EventTarget)
   | ({ op: 'change.note'; note: TextInput } & EventTarget)
@@ -173,7 +177,7 @@ export interface OperationError {
   details?: unknown
 }
 
-export type ListKey = 'notices' | 'exceptions' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim'
+export type ListKey = 'events' | 'notices' | 'exceptions' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim'
 
 /** One item of one of the schedule's lists, as it was or became. */
 export interface Entry {
@@ -327,6 +331,7 @@ class Editor {
     private readonly ctx: OperationContext,
   ) {
     this.lists = {
+      events: [...schedule.events],
       notices: [...schedule.notices],
       exceptions: [...schedule.exceptions],
       yahrzeits: [...(schedule.yahrzeits ?? [])],
@@ -544,6 +549,39 @@ function noticeDelete(s: Schedule, op: Extract<Operation, { op: 'notice.delete' 
   if (!old || old.kind === 'sponsor') return fail('not_found', 'no such notice')
   ed.remove('notices', old.id)
   return ed.result(old.id)
+}
+
+function hiddenFlag(v: unknown): boolean {
+  return typeof v === 'boolean' ? v : invalid('hidden', 'must be true or false')
+}
+
+function withHidden<T extends { hideFromBulletin?: boolean }>(item: T, hidden: boolean): T {
+  const { hideFromBulletin: _, ...rest } = item
+  return (hidden ? { ...rest, hideFromBulletin: true } : rest) as T
+}
+
+// Neither of these takes over `origin`: showing or hiding somebody's item doesn't make it the connection's.
+function noticeBulletin(s: Schedule, op: Extract<Operation, { op: 'notice.bulletin' }>, ctx: OperationContext): ApplyResult {
+  const ed = new Editor(s, ctx)
+  const old = ed.find<Notice>('notices', String(op.id))
+  if (!old || old.kind === 'sponsor') return fail('not_found', 'no such notice')
+  ed.put('notices', withHidden(old, hiddenFlag(op.hidden)))
+  return ed.result(old.id)
+}
+
+function eventBulletin(s: Schedule, op: Extract<Operation, { op: 'event.bulletin' }>, ctx: OperationContext): ApplyResult {
+  const ed = new Editor(s, ctx)
+  const hidden = hiddenFlag(op.hidden)
+  const eventId = op.ref !== undefined ? parseRef(String(op.ref)).eventId : op.eventId
+  if (typeof eventId !== 'string' || !eventId) return invalid('eventId', 'or ref is required')
+  const def = eventDef(s, eventId)
+  if (!def || def.visibility === 'internal') return fail('not_found', `there is no event ${eventId}`)
+  const rule = ed.find<EventDef>('events', eventId)
+  if (rule) ed.put('events', withHidden(rule, hidden))
+  else
+    for (const x of ed.list<Exception>('exceptions'))
+      if (x.type === 'add' && x.event.id === eventId) ed.put('exceptions', { ...x, event: withHidden(x.event, hidden) })
+  return ed.result(eventId, hidden && def.kind === 'tefila' ? 'Taking a minyan off the bulletin needs a gabbai to approve it.' : undefined)
 }
 
 // ---------------------------------------------------------------------------
@@ -819,6 +857,10 @@ export function applyOperation(schedule: Schedule, op: Operation, ctx: Operation
         return noticeUpdate(schedule, o, ctx)
       case 'notice.delete':
         return noticeDelete(schedule, o, ctx)
+      case 'notice.bulletin':
+        return noticeBulletin(schedule, o, ctx)
+      case 'event.bulletin':
+        return eventBulletin(schedule, o, ctx)
       case 'change.cancel':
       case 'change.retime':
       case 'change.note':
@@ -869,6 +911,7 @@ export type RevertResult = { schedule: Schedule } | { conflict: { message: strin
  */
 export function revertOperation(schedule: Schedule, change: Pick<Change, 'before' | 'after'> & { op?: Operation }): RevertResult {
   const lists: Record<ListKey, { id: string }[]> = {
+    events: [...schedule.events],
     notices: [...schedule.notices],
     exceptions: [...schedule.exceptions],
     yahrzeits: [...(schedule.yahrzeits ?? [])],

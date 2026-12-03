@@ -653,6 +653,8 @@ export interface EventDef {
    * has passed); `false` = never.
    */
   announce?: boolean
+  /** Keep it off the printed bulletin, every time it happens (it still shows on the display and in the Siddur). */
+  hideFromBulletin?: boolean
   /** The connection that created it (a one-time event made through the write API). */
   origin?: Origin
   /** First matching rule wins. No match = no occurrence. */
@@ -723,6 +725,8 @@ export interface Notice {
   link?: string
   /** Links with what scanning them does ("To sponsor", "Download the shiur"); the printed week prints each as a QR code. */
   links?: NoticeLink[]
+  /** Keep it off the printed bulletin (it still shows on the display and in the Siddur). */
+  hideFromBulletin?: boolean
   /** The connection that created or last changed it. */
   origin?: Origin
 }

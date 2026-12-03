@@ -28,7 +28,7 @@ const MAX_BODY = 32 * 1024
 /** A retried JSON-RPC request stands for the same write for this long (ids restart in every session, so not a day). */
 export const MCP_REPLAY_MS = 5 * 60_000
 
-const INSTRUCTIONS = `You update a shul's schedule in Beitecha for its office manager: sponsorships (like kiddush), notices and announcements, one-time changes to a minyan or shiur, one-time events, yahrzeits, birthdays, anniversaries and, if allowed, refuah shleimah names. You cannot change the weekly minyan rules or any settings.
+const INSTRUCTIONS = `You update a shul's schedule in Beitecha for its office manager: sponsorships (like kiddush), notices and announcements, one-time changes to a minyan or shiur, one-time events, what the printed bulletin leaves out, yahrzeits, birthdays, anniversaries and, if allowed, refuah shleimah names. You cannot change the weekly minyan rules or any settings.
 Rules:
 1. Look first. For anything about "this week", "Shabbos" or an event by name, call get_upcoming first; each event has a ref like kiddush@2026-11-07, and writes use the ref.
 2. Never guess a date. Work it out from get_upcoming (the shul's own calendar and time zone); if it is unclear which event or date she means, ask.
@@ -363,6 +363,25 @@ const TOOLS: Tool[] = [
     required: ['id'],
     destructive: true,
   }),
+  write(
+    (a) =>
+      a.noticeId !== undefined
+        ? pick('notice.bulletin', a, [], { id: a.noticeId, hidden: !a.show })
+        : pick('event.bulletin', a, ['ref', 'eventId'], { hidden: !a.show }),
+    {
+      name: 'set_on_bulletin',
+      title: 'Show or hide on the bulletin',
+      description:
+        'Keep an event or a notice off the printed bulletin ("don\'t show the blood drive on the bulletin"), or put it back (show true). The display and the Siddur still show it. For an event give its ref from get_upcoming, or its eventId: it applies every time the event happens, not to one date, and also leaves off the sponsorships and notices attached to it; tell her so for a recurring event. For a notice or announcement give noticeId from list_notices. Look in both when she names something, since it may be an event, a notice or both. Confirm first.',
+      properties: {
+        ...TARGET,
+        eventId: str('Instead of ref: the event id'),
+        noticeId: str('Instead of an event: the notice id from list_notices'),
+        show: { type: 'boolean', description: 'false to keep it off, true to put it back' },
+      },
+      required: ['show'],
+    },
+  ),
   write((a) => pick('change.cancel', a, ['ref', 'eventId', 'date', 'note']), {
     name: 'cancel_event',
     title: 'Cancel one occurrence',
@@ -622,6 +641,7 @@ function upcomingText(res: Record<string, any>): string {
         `sponsored: ${[e.sponsor.sponsoredBy, e.sponsor.inHonorOf && `(${e.sponsor.inHonorOf})`, !e.sponsor.sponsoredBy && e.sponsor.text].filter(Boolean).join(' ')}`,
       e.exception && `has a one-time ${e.exception.type}`,
       e.note && `note: ${e.note}`,
+      e.hideFromBulletin && 'not on the bulletin',
     ].filter(Boolean)
     return `${header}- ${bits.join(' · ')}`
   })
@@ -658,7 +678,7 @@ function noticesText(res: Record<string, any>): string {
       ]
         .filter(Boolean)
         .join(' — ')
-      return `- id ${n.id} · ${n.kind}${n.ref ? ` · ref ${n.ref}` : ''} · ${n.from}${n.to && n.to !== n.from ? ` to ${n.to}` : ''}${n.current ? ' (showing now)' : ''} · ${what}`
+      return `- id ${n.id} · ${n.kind}${n.ref ? ` · ref ${n.ref}` : ''} · ${n.from}${n.to && n.to !== n.from ? ` to ${n.to}` : ''}${n.current ? ' (showing now)' : ''}${n.hideFromBulletin ? ' · not on the bulletin' : ''} · ${what}`
     })
     .join('\n')}`
 }
@@ -722,6 +742,14 @@ async function describeWrite(
     case 'notice.delete':
       what = `Removed the notice ${noticeName}`
       break
+    case 'notice.bulletin':
+      what = `The notice ${noticeName}: ${op.hidden ? 'off' : 'back on'} the bulletin`
+      break
+    case 'event.bulletin': {
+      const item = (after.event ?? after) as Record<string, any>
+      what = `${quote(localized(item.name) || the.id)}: ${op.hidden ? 'off' : 'back on'} the bulletin`
+      break
+    }
     case 'change.cancel':
       what = `${label || 'The event'}: cancelled`
       break

@@ -4,6 +4,8 @@ import {
   LIMITS,
   applyOperation,
   computeDay,
+  eventsOffBulletin,
+  noticeOnBulletin,
   foldName,
   isRemoval,
   operationScope,
@@ -495,5 +497,50 @@ describe('revertOperation', () => {
     const n = c.schedule.notices[0]
     const reordered = { ...c.schedule, notices: [Object.fromEntries(Object.entries(n).reverse()) as never] }
     expect('schedule' in revertOperation(reordered, c)).toBe(true)
+  })
+})
+
+describe('off the bulletin', () => {
+  const created = () =>
+    apply(base, { op: 'event.create', name: 'Blood drive', date: '2026-11-08', time: '10:00' }, 'someone')
+  const addedEvent = (s: Schedule) => s.exceptions.flatMap((x) => (x.type === 'add' ? [x] : []))[0]
+
+  it('keeps a one-time event off and puts it back, without taking it over', () => {
+    const s = created()
+    const id = addedEvent(s).event.id
+    const hidden = ok(run(s, { op: 'event.bulletin', eventId: id, hidden: true }))
+    expect(eventsOffBulletin(hidden.schedule)).toEqual(new Set([id]))
+    expect(addedEvent(hidden.schedule).origin).toEqual({ connectionId: 'someone' })
+    expect(computeDay(hidden.schedule, '2026-11-08').events.map((e) => e.eventId)).toContain(id)
+    const back = apply(hidden.schedule, { op: 'event.bulletin', ref: `${id}@2026-11-08`, hidden: false })
+    expect(back).toEqual(s)
+    expect(revertOperation(hidden.schedule, hidden)).toEqual({ schedule: s })
+  })
+
+  it('keeps a recurring event off, and takes its notices with it', () => {
+    const event = base.events.find((e) => e.kind !== 'tefila' && e.visibility !== 'internal')!
+    const r = ok(run(base, { op: 'event.bulletin', eventId: event.id, hidden: true }))
+    const off = eventsOffBulletin(r.schedule)
+    expect(off.has(event.id)).toBe(true)
+    expect(noticeOnBulletin({ id: 'a', kind: 'reminder', from: today, eventId: event.id, text: { en: 'x' } }, off)).toBe(false)
+    expect(revertOperation(r.schedule, r)).toEqual({ schedule: base })
+  })
+
+  it('asks a gabbai before a minyan comes off', () => {
+    const minyan = base.events.find((e) => e.kind === 'tefila')!
+    expect(ok(run(base, { op: 'event.bulletin', eventId: minyan.id, hidden: true })).needsReview).toBeTruthy()
+    expect(ok(run(base, { op: 'event.bulletin', eventId: minyan.id, hidden: false })).needsReview).toBeUndefined()
+  })
+
+  it('keeps a notice off, through a later edit', () => {
+    const s = apply(base, { op: 'notice.create', kind: 'announcement', text: 'Blood drive Sunday' })
+    const id = s.notices[0].id
+    const hidden = apply(s, { op: 'notice.bulletin', id, hidden: true })
+    expect(noticeOnBulletin(hidden.notices[0], new Set())).toBe(false)
+    const edited = apply(hidden, { op: 'notice.update', id, text: 'Blood drive Monday' })
+    expect(edited.notices[0].hideFromBulletin).toBe(true)
+    expect(err(run(s, { op: 'notice.bulletin', id: 'nope', hidden: true })).code).toBe('not_found')
+    expect(err(run(s, { op: 'event.bulletin', eventId: 'nope', hidden: true })).code).toBe('not_found')
+    expect(operationScope({ op: 'event.bulletin' })).toBe('events')
   })
 })

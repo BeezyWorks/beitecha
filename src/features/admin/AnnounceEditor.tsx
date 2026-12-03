@@ -1,4 +1,4 @@
-import { Card, SemanticColor, Stack, Text } from '@beezyworks/design'
+import { Card, SemanticColor, Stack, Text, ToggleSwitch } from '@beezyworks/design'
 import {
   addDays,
   Calendar,
@@ -7,6 +7,7 @@ import {
   type EventDef,
   MAX_ANNOUNCE_WEEKS,
   type DateString,
+  eventsOffBulletin,
   WEEKDAYS,
   weekdayOf,
 } from '@beitecha/engine'
@@ -17,7 +18,7 @@ import { Segments } from '@/components/Segments'
 import { spanOf, weekContaining } from '@/features/bulletin/range'
 import { useAdmin } from './store'
 
-type Announce = Pick<EventDef, 'announce'>
+type Announce = Pick<EventDef, 'announce' | 'hideFromBulletin'>
 type Choice = 'default' | 'always' | 'never'
 
 const choiceOf = (event: Announce): Choice =>
@@ -32,6 +33,7 @@ const weeksText = (weeks: number) =>
 
 /** "Announced 3 weeks ahead" for a dated event's caption, or '' when it isn't listed early. */
 export function announceLabel(event: Announce, defaultWeeks: number) {
+  if (event.hideFromBulletin) return 'Not on the bulletin'
   if (event.announce === false) return 'Not in the announcements'
   return event.announce ? 'Always in the announcements' : `Announced ${weeksText(defaultWeeks)}`
 }
@@ -49,8 +51,26 @@ export function AnnounceEditor({
 }) {
   const defaultWeeks = useAdmin((s) => s.schedule?.settings.announceWeeks) ?? DEFAULT_ANNOUNCE_WEEKS
   const choice = choiceOf(event)
+  const onBulletin = (
+    <Stack direction="row" align="center" gap="md">
+      <Stack grow width={0}>
+        <Text variant="body">On the bulletin</Text>
+        <Text variant="caption" color={SemanticColor.TextSecondary}>
+          Off keeps it off the printed bulletin every time. The display and the Siddur still show
+          it.
+        </Text>
+      </Stack>
+      <ToggleSwitch
+        value={!event.hideFromBulletin}
+        onValueChange={(on) => onChange({ hideFromBulletin: on ? undefined : true })}
+        accessibilityLabel="On the bulletin"
+      />
+    </Stack>
+  )
+  if (event.hideFromBulletin) return onBulletin
   return (
     <Stack gap="sm">
+      {onBulletin}
       <Text variant="body">In the announcements</Text>
       <Segments<Choice>
         accessibilityLabel="In the announcements"
@@ -85,7 +105,11 @@ export function AnnouncedCard({ today }: { today: DateString }) {
     () =>
       [week, nextWeek].map((w) => ({
         ...w,
-        events: schedule ? new Calendar(schedule).announced(w.from, spanOf(w)) : [],
+        events: schedule
+          ? new Calendar(schedule)
+              .announced(w.from, spanOf(w))
+              .filter((c) => !eventsOffBulletin(schedule).has(c.event.eventId))
+          : [],
       })),
     [schedule, week, nextWeek],
   )

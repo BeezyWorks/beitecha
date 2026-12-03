@@ -188,6 +188,7 @@ export function entryLabel(entry: Entry | undefined): string {
       const what = i.type === 'add' ? text(ev?.name) : String(i.type ?? '')
       return [what, i.date ? day(String(i.date)) : ''].filter(Boolean).join(' · ')
     }
+    case 'events':
     case 'cholim':
       return loc('name')
     default:
@@ -265,6 +266,15 @@ export function describeOperation(op: Operation, before?: Entry[], names?: Names
     case 'notice.delete': {
       const was = entryLabel(before?.[0])
       return `Remove the notice${was ? ` ${quote(was)}` : ''}`
+    }
+    case 'notice.bulletin': {
+      const was = entryLabel(before?.[0])
+      return `${op.hidden ? 'Keep' : 'Put'} the notice${was ? ` ${quote(was)}` : ''} ${op.hidden ? 'off' : 'back on'} the bulletin`
+    }
+    case 'event.bulletin': {
+      const id = op.eventId ?? op.ref?.split('@')[0]
+      const name = (id && names?.event?.(id)) || 'the event'
+      return `${op.hidden ? 'Keep' : 'Put'} ${name} ${op.hidden ? 'off' : 'back on'} the bulletin`
     }
     case 'change.cancel':
       return `Cancel ${targetOf(op, names)}${op.note ? ` (${text(op.note)})` : ''}`

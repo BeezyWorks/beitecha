@@ -6,6 +6,7 @@ import {
   SemanticColor,
   Stack,
   Text,
+  ToggleSwitch,
   Touchable,
   useIsWideLayout,
 } from '@beezyworks/design'
@@ -332,6 +333,21 @@ export function NoticeForm({
               }
             />
           </Stack>
+        </Stack>
+      )}
+      {!isSponsor && (
+        <Stack direction="row" align="center" gap="md">
+          <Stack grow width={0}>
+            <Text variant="body">On the bulletin</Text>
+            <Text variant="caption" color={SemanticColor.TextSecondary}>
+              Off keeps it off the printed bulletin. The display and the Siddur still show it.
+            </Text>
+          </Stack>
+          <ToggleSwitch
+            value={!n.hideFromBulletin}
+            onValueChange={(on) => setN({ ...n, hideFromBulletin: on ? undefined : true })}
+            accessibilityLabel="On the bulletin"
+          />
         </Stack>
       )}
       <Stack direction="row" gap="sm">
@@ -693,9 +709,11 @@ function rowTitle(n: Notice): string {
 }
 
 function rowWhen(n: Notice): string {
-  return n.to && n.to !== n.from
-    ? `${civilDateShort(n.from)} – ${civilDateShort(n.to)}`
-    : civilDateShort(n.from)
+  const days =
+    n.to && n.to !== n.from
+      ? `${civilDateShort(n.from)} – ${civilDateShort(n.to)}`
+      : civilDateShort(n.from)
+  return n.hideFromBulletin ? `${days} · Not on the bulletin` : days
 }
 
 /**

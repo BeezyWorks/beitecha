@@ -4,6 +4,7 @@ import {
   addDays,
   computeDays,
   elMalehFor,
+  eventsOffBulletin,
   shabbosimNamed,
   shabbosOnOrAfter,
   yahrzeitNameParts,
@@ -137,6 +138,7 @@ const noticeView = (n: Notice, schedule: Schedule, t: ReturnType<typeof makeT>) 
       ...(n.kind === 'sponsor' && n.eventId && { ref: `${n.eventId}@${n.from}` }),
       eventId: n.eventId,
       category: n.category,
+      hideFromBulletin: n.hideFromBulletin,
       sponsors: n.sponsors,
       title: text(n.title),
       sponsoredBy: text(n.sponsoredBy),
@@ -166,6 +168,7 @@ function withAttachments(
   return {
     date,
     ...e,
+    ...(eventsOffBulletin(schedule).has(e.id) && { hideFromBulletin: true }),
     ...(sponsor && {
       sponsor: {
         id: sponsor.id,

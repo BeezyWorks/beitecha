@@ -50,6 +50,17 @@ export function noticeLastDay(notice: Notice, exceptions: Exception[]): DateStri
   return added && added.date > notice.from ? added.date : notice.from
 }
 
+/** The ids of the events, recurring and one-time, kept off the bulletin. */
+export function eventsOffBulletin({ events, exceptions }: Schedule): Set<string> {
+  const all = [...events, ...exceptions.flatMap((x) => (x.type === 'add' ? [x.event] : []))]
+  return new Set(all.filter((e) => e.hideFromBulletin).map((e) => e.id))
+}
+
+/** Whether the bulletin prints a notice: not one kept off it, nor one about an event that is (`eventsOffBulletin`). */
+export function noticeOnBulletin(notice: Notice, off: Set<string>): boolean {
+  return !notice.hideFromBulletin && !(notice.eventId && off.has(notice.eventId))
+}
+
 interface Resolved {
   minutes: Minutes | null
   end?: Minutes

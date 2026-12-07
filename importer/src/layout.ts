@@ -13,11 +13,26 @@ export interface Line {
 /** The two columns split here on the bulletin's Letter page. */
 const MIDDLE = 306
 
+const HEBREW = /[֐-׿]/
+
+const readingOrder = (items: Item[]) => {
+  const out: Item[] = []
+  let hebrew: Item[] = []
+  for (const i of items) {
+    if (HEBREW.test(i.str)) hebrew.unshift(i)
+    else {
+      out.push(...hebrew, i)
+      hebrew = []
+    }
+  }
+  return [...out, ...hebrew]
+}
+
 const joinRuns = (items: Item[]) => {
   let text = ''
   let end = 0
-  for (const i of items) {
-    if (text && i.x - end > 1.5 && !text.endsWith(' ')) text += ' '
+  for (const i of readingOrder(items)) {
+    if (text && Math.abs(i.x - end) > 1.5 && !text.endsWith(' ')) text += ' '
     text += i.str
     end = i.x + i.width
   }
@@ -51,10 +66,20 @@ function toLines(items: Item[], paragraphGap: number): Line[] {
  * the middle), then every page's left column and right column.
  */
 export function layout(items: Item[]): { top: Line[]; body: Line[] } {
-  const crossing = items.filter(
-    (i) => i.page === 1 && i.x < MIDDLE - 6 && i.x + i.width > MIDDLE + 6,
-  )
-  const floor = Math.min(...crossing.map((i) => i.y)) - 2
+  // A row crosses the middle when no gutter parts it there, even if italics split it into several runs.
+  const crossing = toLines(
+    items.filter((i) => i.page === 1),
+    0,
+  ).filter((line) => {
+    let start = Infinity
+    let end = -Infinity
+    return line.items.some((i) => {
+      if (i.x - end > 12) start = i.x
+      end = i.x + i.width
+      return start < MIDDLE - 6 && end > MIDDLE + 6
+    })
+  })
+  const floor = Math.min(...crossing.map((line) => line.y)) - 2
   const isTop = (i: Item) => i.page === 1 && i.y >= floor
   const pages = [...new Set(items.map((i) => i.page))].sort((a, b) => a - b)
   const body = pages.flatMap((page) =>

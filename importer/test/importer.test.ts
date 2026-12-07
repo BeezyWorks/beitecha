@@ -88,6 +88,57 @@ describe('parse', () => {
   })
 })
 
+describe('a Yom Tov week', () => {
+  const b = parse([
+    at(120, 719, 'FRIDAY MAY 22ND 2026 – FRIDAY MAY 29TH 2026', { bold: true, width: 370 }),
+    at(227, 652, 'ANNOUNCEMENT SPONSORS', { bold: true, width: 157 }),
+    at(36, 555, 'SHAVUOT DAY I; Friday, May 22nd', { bold: true }),
+    at(36, 540, 'Shacharit ........................ 9:00 am'),
+    at(36, 500, 'Weekday Shacharit:', { bold: true }),
+    at(36, 480, 'Sunday ........................ 8:00 am'),
+    at(93, 81, 'UPCOMING YAHRTZEITS', { bold: true }),
+    at(36, 63, '6', { width: 5 }),
+    at(54, 63, 'Sivan', { width: 22 }),
+    at(90, 63, 'Aleph Beis', { width: 40 }),
+    at(180, 63, '10', { width: 10 }),
+    at(198, 63, 'Sivan', { width: 22 }),
+    at(234, 63, 'Gimmel Daled', { width: 50 }),
+  ])
+  it('opens before Shabbos and dates each day from its heading', () => {
+    expect([b.from, b.shabbos, b.to]).toEqual(['2026-05-22', '2026-05-23', '2026-05-29'])
+    expect(b.times.map((t) => t.dates)).toEqual([['2026-05-22'], ['2026-05-24']])
+  })
+  it('reads yahrzeits set at tab stops', () => {
+    expect(b.yahrzeits).toEqual([
+      { day: 6, month: 3, name: 'Aleph Beis' },
+      { day: 10, month: 3, name: 'Gimmel Daled' },
+    ])
+  })
+})
+
+describe('lines split by formatting', () => {
+  const b = parse([
+    at(120, 719, 'SATURDAY DECEMBER 5TH 2026', { bold: true, width: 370 }),
+    at(227, 652, 'ANNOUNCEMENT SPONSORS', { bold: true, width: 157 }),
+    at(186, 638, 'The family to mark the', { width: 90 }),
+    at(278, 638, 'yahrtzeit', { width: 36 }),
+    at(316, 638, 'of a parent.', { width: 60 }),
+    at(36, 555, 'Saturday, December 5th', { bold: true }),
+    at(400, 400, 'SHUL NEWS', { bold: true }),
+    at(320, 380, 'KIDDUSH FOR OUR GRADUATES AND', { bold: true, width: 200 }),
+    at(320, 368, 'FRIENDS:', { bold: true, width: 50 }),
+    at(374, 368, 'June 13th.'),
+  ])
+  it('keeps a centred sponsor with italics in it', () => {
+    expect(b.announcementSponsors).toEqual(['The family to mark the yahrtzeit of a parent.'])
+  })
+  it('keeps a wrapped heading whole', () => {
+    expect(b.news).toEqual([
+      { section: 'shul', title: 'Kiddush For Our Graduates And Friends', text: 'June 13th.' },
+    ])
+  })
+})
+
 describe('matching', () => {
   it('sees past a corrected typo', () => {
     expect(

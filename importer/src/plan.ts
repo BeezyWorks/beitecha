@@ -17,7 +17,7 @@ export const YOUNG_ISRAEL = {
     'seudah shlishit': 'Seudah Shlishit',
     'v’shinantam': 'V’Shinantam',
   } as Record<string, string>,
-  categories: { community: 'Community News', jsu: 'School News' } as Partial<
+  categories: { community: 'Community News', jsu: 'School News', school: 'School News' } as Partial<
     Record<NewsItem['section'], string>
   >,
 }
@@ -142,7 +142,7 @@ export function plan(
       continue
     }
     const there = notices().find(
-      (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.from,
+      (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.shabbos,
     )
     if (there) {
       const theirs = [text(there.sponsoredBy), text(there.inHonorOf), text(there.text)].join(' ')
@@ -153,7 +153,10 @@ export function plan(
           `${what}\n      Beitecha already has: ${text(there.sponsoredBy)} / ${text(there.text)}`,
         )
     } else
-      propose({ op: 'sponsor.create', eventId: event.id, date: bulletin.from, text: s.text }, what)
+      propose(
+        { op: 'sponsor.create', eventId: event.id, date: bulletin.shabbos, text: s.text },
+        what,
+      )
   }
 
   for (const y of bulletin.yahrzeits) {
@@ -238,7 +241,7 @@ export function compareTimes(bulletin: Bulletin, schedule: Schedule): string[] {
   const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
   const clock = (m: number) => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, '0')}`
   return bulletin.times
-    .filter((t) => !/zman|shabbat ends/i.test(t.label))
+    .filter((t) => !/zman|netz|\bends\b|not after/i.test(t.label))
     .flatMap((t) =>
       t.dates.flatMap((date) => {
         const events =

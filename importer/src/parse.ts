@@ -9,14 +9,15 @@ export interface Timed {
   time: string
 }
 export interface NewsItem {
-  section: 'shul' | 'jsu' | 'community' | 'mazalTov' | 'condolence'
+  section: 'shul' | 'jsu' | 'school' | 'community' | 'mazalTov' | 'condolence'
   title: string
   text: string
 }
 export interface Bulletin {
-  /** The Shabbos it opens with and the Friday it ends with. */
+  /** Its first and last day, as the header says (a Yom Tov week can open before Shabbos). */
   from: string
   to: string
+  shabbos: string
   announcementSponsors: string[]
   sponsorships: { label: string; text: string }[]
   times: Timed[]
@@ -76,9 +77,15 @@ const SECTION_HEADINGS: [RegExp, NewsItem['section'] | 'yahrzeits' | 'cholim' | 
   [/^shul news$/i, 'shul'],
   [/^jsu news$/i, 'jsu'],
   [/^community news$/i, 'community'],
+  [/^school news$/i, 'school'],
   [/^(baruch dayan|condolences)/i, 'condolence'],
   [/^shul office/i, 'end'],
 ]
+
+const DAY_HEADING = new RegExp(
+  `(?:${WEEKDAYS.join('|')}),\\s+(${MONTHS.join('|')})\\s+(\\d{1,2})`,
+  'i',
+)
 
 const SPONSOR_LABEL = /^((?:[\p{L}’' ]+ )?(?:Kiddush|Shlishit)|V’shinantam)\s*:\s*(.*)$/iu
 
@@ -89,28 +96,36 @@ const isHeading = (line: Line) => {
   return letters.length > 3 && (/[:!]$/.test(line.lead) || letters === letters.toUpperCase())
 }
 
+const isWrappedHeading = (first: Line, next?: Line) =>
+  !!next &&
+  isHeading(first) &&
+  first.lead === first.text &&
+  !/[:!]$/.test(first.lead) &&
+  isHeading(next) &&
+  next.lead.endsWith(':')
+
 const titleCase = (s: string) =>
   s === s.toUpperCase() || /\p{Lu}{4}/u.test(s)
     ? s
         .toLowerCase()
         .replace(/(^|[\s\-(/])(\p{L})/gu, (_, a, b) => a + b.toUpperCase())
-        .replace(/\b(Yi|Jsu|Yistl|Ncsy)\b/g, (w) => w.toUpperCase())
+        .replace(/\b(Yi|Jsu|Yistl|Ncsy|Nscy|Eha)\b/g, (w) => w.toUpperCase())
     : s
 
 export function parse(items: Item[]): Bulletin {
   const { top, body } = layout(items)
   const warnings: string[] = []
 
-  const range = top
-    .map((l) => l.text)
-    .join('\n')
-    .match(/SATURDAY\s+(\w+)\s+(\d+)\s*TH?\w*\s+(\d{4})/i)
-  if (!range)
-    throw new Error(
-      'This does not look like the bulletin: no "SATURDAY <month> <day> <year>" header',
-    )
-  const from = iso(Number(range[3]), MONTHS.indexOf(range[1].toLowerCase()), Number(range[2]))
-  const to = shift(from, 6)
+  const range = [
+    ...top
+      .map((l) => l.text)
+      .join(' ')
+      .matchAll(/DAY\s+([A-Z]+)\s+(\d+)\s*(?:ST|ND|RD|TH)?\s+(\d{4})/gi),
+  ].map((m) => iso(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2])))
+  if (!range.length) throw new Error('This does not look like the bulletin: no dates in its header')
+  const from = range[0]
+  const to = range[1] ?? shift(from, 6)
+  const shabbos = shift(from, (6 - weekdayOf(from) + 7) % 7)
 
   const announcementSponsors: string[] = []
   const start = top.findIndex((l) => /^announcement sponsors/i.test(l.text))
@@ -133,20 +148,26 @@ export function parse(items: Item[]): Bulletin {
       continue
     }
     if (section === 'end') continue
-    if (['shul', 'jsu', 'community', 'mazalTov', 'condolence'].includes(section)) {
+    if (['shul', 'jsu', 'school', 'community', 'mazalTov', 'condolence'].includes(section)) {
       const last = news.at(-1)
+      // A long heading wraps: all bold on one line, its colon on the next.
+      const wrapped = last?.lines.length === 1 && !line.gap && isWrappedHeading(last.lines[0], line)
       const starts =
-        !last || last.section !== section || isHeading(line) || (section === 'mazalTov' && line.gap)
-      if (starts) news.push({ section: section as NewsItem['section'], lines: [line] })
-      else last.lines.push(line)
+        !last ||
+        last.section !== section ||
+        isHeading(line) ||
+        (section === 'mazalTov' && line.gap && line.items[0].bold)
+      if (starts && !wrapped) news.push({ section: section as NewsItem['section'], lines: [line] })
+      else last!.lines.push(line)
     } else (sections[section] ??= []).push(line)
   }
 
   return {
     from,
     to,
+    shabbos,
     announcementSponsors,
-    ...parseSchedule(sections.schedule, from, warnings),
+    ...parseSchedule(sections.schedule, shabbos, warnings),
     yahrzeits: parseYahrzeits(sections.yahrzeits ?? [], warnings),
     cholim: parseCholim(sections.cholim ?? []),
     news: news.map(({ section, lines }) => parseNews(section, lines)),
@@ -154,7 +175,7 @@ export function parse(items: Item[]): Bulletin {
   }
 }
 
-function parseSchedule(lines: Line[], from: string, warnings: string[]) {
+function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
   const sponsorships: { label: string; lines: string[] }[] = []
   const times: Timed[] = []
   let dates: string[] = []
@@ -162,9 +183,15 @@ function parseSchedule(lines: Line[], from: string, warnings: string[]) {
   let sponsor: { label: string; lines: string[] } | null = null
   for (const line of lines) {
     const { text } = line
-    const day = text.match(/^(Friday|Saturday),/i)
+    // "Saturday, December 5th", or "SHAVUOT DAY I; Friday, May 22nd".
+    const day = line.items[0].bold && text.match(DAY_HEADING)
     if (day) {
-      dates = [shift(from, /friday/i.test(day[1]) ? -1 : 0)]
+      const year = Number(shabbos.slice(0, 4))
+      const month = MONTHS.indexOf(day[1].toLowerCase())
+      const dated = [year - 1, year, year + 1].map((y) => iso(y, month, Number(day[2])))
+      dates = [dated.find((d) => Math.abs(Date.parse(d) - Date.parse(shabbos)) < 8 * 86_400_000)!]
+      weekday = false
+      sponsor = null
       continue
     }
     if (/^weekday /i.test(text)) {
@@ -192,9 +219,9 @@ function parseSchedule(lines: Line[], from: string, warnings: string[]) {
     if (weekday) {
       // The week after that Shabbos: Sunday is the next day.
       const named = WEEKDAYS.flatMap((w, i) =>
-        name.toLowerCase().includes(w) ? [shift(from, i + 1)] : [],
+        name.toLowerCase().includes(w) ? [shift(shabbos, i + 1)] : [],
       )
-      on = named.length ? named : [1, 2, 3, 4, 5].map((i) => shift(from, i))
+      on = named.length ? named : [1, 2, 3, 4, 5].map((i) => shift(shabbos, i))
     }
     times.push({ dates: on, label: name.replace(/\s*[-–]\s*$/, ''), time })
   }
@@ -213,12 +240,14 @@ function parseYahrzeits(lines: Line[], warnings: string[]) {
     .join('|')
   const start = new RegExp(`^(\\d{1,2})\\s+(${months})\\b\\s*(.*)$`, 'i')
   for (const line of lines) {
-    // Items far apart are separate cells.
+    // A day number starts an entry; its month and name may sit at tab stops after it.
     const cells: Item[][] = []
     for (const item of line.items) {
       const cell = cells.at(-1)
-      const end = cell && cell.at(-1)!.x + cell.at(-1)!.width
-      if (cell && item.x - end! < 12) cell.push(item)
+      const numbered = /^\d{1,2}(\s|$)/.test(item.str.trim())
+      const gap = cell ? item.x - (cell.at(-1)!.x + cell.at(-1)!.width) : 0
+      const open = cell && /^\d/.test(cell[0].str.trim())
+      if (cell && !numbered && gap < (open ? 40 : 12)) cell.push(item)
       else cells.push([item])
     }
     for (const cell of cells) {
@@ -275,13 +304,17 @@ function parseCholim(lines: Line[]): string[] {
 function parseNews(section: NewsItem['section'], lines: Line[]): NewsItem {
   const text = unwrap(lines.map((l) => l.text))
   const first = lines[0]
-  if (section === 'mazalTov') return { section, title: 'Mazal Tov', text }
+  if (section === 'mazalTov') {
+    if (!/:$/.test(first.lead)) return { section, title: 'Mazal Tov', text }
+    return parseNews('shul', lines)
+  }
   if (!isHeading(first)) return { section, title: '', text }
   // "THANK YOU TO:" and the like head a list; everything else is "HEADING: body".
-  const lead = first.lead.replace(/[:!]$/, '').replace(/\s+(?=(TH|ST|ND|RD)\b)/g, '')
-  const rest = text.slice(first.lead.length)
+  const heading = isWrappedHeading(first, lines[1]) ? `${first.lead} ${lines[1].lead}` : first.lead
+  const lead = heading.replace(/[:!]$/, '').replace(/\s+(?=(TH|ST|ND|RD)\b)/g, '')
+  const rest = text.slice(heading.length)
   // Without that punctuation the capitals open a sentence ("THE X FAMILY from Israel is…"), which stays whole.
-  const closed = /[:!]$/.test(first.lead) || /^\s*[:!]/.test(rest)
+  const closed = /[:!]$/.test(heading) || /^\s*[:!]/.test(rest)
   const body = closed ? rest.replace(/^[\s:!]+/, '') : titleCase(lead) + rest
   return {
     section,

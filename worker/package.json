@@ -8,10 +8,8 @@
   },
   "dependencies": {
     "@beitecha/engine": "workspace:*",
-    "@beitecha/importer": "workspace:*",
     "ical.js": "^2.2.1",
-    "jose": "^6.2.15",
-    "postal-mime": "^2.4.0"
+    "jose": "^6.2.15"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.23.0",

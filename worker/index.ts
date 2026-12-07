@@ -1,4 +1,3 @@
-import { receiveBulletin } from './bulletin'
 import type { Env } from './env'
 import { ApiError, HttpError, apiFail, fail } from './http'
 import {
@@ -177,10 +176,6 @@ async function route(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     return noFraming(await route(request, env))
-  },
-  /** The weekly bulletin, forwarded in by email. */
-  async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
-    await receiveBulletin(message, env)
   },
   /** Connected calendars are read again on the schedule in wrangler.jsonc. */
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {

@@ -12,12 +12,6 @@ export interface Env {
   PUBLIC_LIMIT?: RateLimit
   /** "off" stops every write through `/v1` on every shul (the kill switch). */
   V1_WRITES?: string
-  /** The bulletin importer (`bulletin.ts`): secrets `IMPORT_ADDRESS` and `IMPORT_REPORT_TO`; off without them. */
-  IMPORT_ADDRESS?: string
-  IMPORT_REPORT_TO?: string
-  IMPORT_FROM?: string
-  IMPORT_SHUL?: string
-  REPORT?: SendEmail
   /** Local dev only (`.dev.vars`): "1" accepts `Bearer dev-<name>` as user `dev-<name>`
    * and allows the Expo dev server's origin. Never set in production. */
   DEV_AUTH?: string

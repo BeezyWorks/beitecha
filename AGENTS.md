@@ -144,11 +144,8 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
 - **Display upkeep** (`useDisplayUpkeep`): heartbeat every 5 min (capped at 20 displays per shul), wake lock, hidden
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).
 
-- **Bulletin importer (`importer/`, `worker/bulletin.ts`).** The owner's private tool for one shul, not a product
-  feature: the weekly PDF bulletin, forwarded by email to the Worker, has its sponsorships and announcements published
-  without approval, and a summary of what did and didn't go up is mailed back. Reads by position and headings (no AI);
-  yahrzeits, refuah names and times are only in the CLI's dry run. Off unless its secrets are set (see its README).
-  It only updates notices it wrote and nobody has edited since. Real bulletins hold people's names, so they stay out of
+- **Bulletin importer (`importer/`).** The owner's private tool for one shul, not a product feature: reads its PDF
+  bulletin by position and headings (no AI). So far a dry run. Real bulletins hold people's names, so they stay out of
   the repo.
 
 ## Conventions

@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+
+import { unwrap } from '../src/layout'
+import { parse } from '../src/parse'
+import type { Item } from '../src/pdf'
+import { lastDay, overlap } from '../src/plan'
+
+// A made-up bulletin, laid out like the real one. Real ones hold people's names and stay out of the repo.
+const at = (
+  x: number,
+  y: number,
+  str: string,
+  { bold = false, width = str.length * 4, page = 1 } = {},
+): Item => ({
+  page,
+  x,
+  y,
+  width,
+  height: 10,
+  bold,
+  str,
+})
+
+const items = [
+  at(120, 719, 'SATURDAY DECEMBER 5TH 2026 – FRIDAY DECEMBER 11TH 2026', {
+    bold: true,
+    width: 370,
+  }),
+  at(227, 652, 'ANNOUNCEMENT SPONSORS', { bold: true, width: 157 }),
+  at(186, 638, 'The Aleph family upon a new home.', { width: 240 }),
+  at(36, 555, 'Saturday, December 5th', { bold: true }),
+  at(36, 443, 'Shacharit ........................'),
+  at(256, 443, '9:00 am'),
+  at(36, 362, 'Seudah Shlishit:', { bold: true }),
+  at(110, 362, 'Sponsored by the Beis family'),
+  at(36, 350, 'in memory of a grandparent.'),
+  at(36, 180, 'Weekday Shacharit:', { bold: true }),
+  at(36, 161, 'Monday, Tuesday ........................ 6:30 am'),
+  at(93, 81, 'UPCOMING YAHRTZEITS', { bold: true }),
+  at(42, 63, '25 Kislev Gimmel Daled'),
+  at(169, 63, '1 Tevet Hey Vav'),
+  at(205, 52, 'Zayin'),
+  at(408, 524, 'Refuah Shelaimah', { bold: true }),
+  at(390, 510, 'מרים בת שרה', { width: 51 }),
+  at(516, 510, 'יהושע בן זהבה', { width: 54 }),
+  at(400, 308, 'SHUL NEWS', { bold: true }),
+  at(320, 287, 'BOOK CLUB:', { bold: true, width: 60 }),
+  at(384, 287, 'Meets monthly. Call 314-'),
+  at(320, 275, '555-0100.'),
+  at(320, 263, 'THE CHES FAMILY', { bold: true, width: 80 }),
+  at(404, 263, 'from out of town is visiting.'),
+  at(400, 200, 'SHUL OFFICE & CONTACT INFO', { bold: true }),
+  at(320, 188, 'Office hours'),
+]
+
+describe('parse', () => {
+  const b = parse(items)
+  it('reads the week and the schedule', () => {
+    expect([b.from, b.to]).toEqual(['2026-12-05', '2026-12-11'])
+    expect(b.announcementSponsors).toEqual(['The Aleph family upon a new home.'])
+    expect(b.sponsorships).toEqual([
+      {
+        label: 'Seudah Shlishit',
+        text: 'Sponsored by the Beis family in memory of a grandparent.',
+      },
+    ])
+    expect(b.times).toEqual([
+      { dates: ['2026-12-05'], label: 'Shacharit', time: '09:00' },
+      { dates: ['2026-12-07', '2026-12-08'], label: 'Monday, Tuesday', time: '06:30' },
+    ])
+  })
+  it('reads names from both columns, including a wrapped one', () => {
+    expect(b.yahrzeits).toEqual([
+      { day: 25, month: 9, name: 'Gimmel Daled' },
+      { day: 1, month: 10, name: 'Hey Vav Zayin' },
+    ])
+    expect(b.cholim).toEqual(['מרים בת שרה', 'יהושע בן זהבה'])
+  })
+  it('splits news at headings and stops at the office block', () => {
+    expect(b.news).toEqual([
+      { section: 'shul', title: 'Book Club', text: 'Meets monthly. Call 314-555-0100.' },
+      {
+        section: 'shul',
+        title: 'The Ches Family',
+        text: 'The Ches Family from out of town is visiting.',
+      },
+    ])
+  })
+})
+
+describe('matching', () => {
+  it('sees past a corrected typo', () => {
+    expect(
+      overlap(
+        'for never selling him, dispite favoritism',
+        'for never selling him, despite favoritism',
+      ),
+    ).toBeGreaterThan(0.8)
+  })
+  it('takes a notice down after the last date it names', () => {
+    expect(lastDay('Deadline is December 23rd.', '2026-12-04', '2026-12-11')).toBe('2026-12-23')
+    expect(lastDay('Meeting January 3rd.', '2026-12-04', '2026-12-11')).toBe('2027-01-03')
+    expect(lastDay('No date here.', '2026-12-04', '2026-12-11')).toBe('2026-12-11')
+  })
+  it('closes up broken links', () => {
+    expect(unwrap(['see https://example.com/a?s', 'i=123 for more'])).toBe(
+      'see https://example.com/a?si=123 for more',
+    )
+  })
+})

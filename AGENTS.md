@@ -142,6 +142,10 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
 - **Display upkeep** (`useDisplayUpkeep`): heartbeat every 5 min (capped at 20 displays per shul), wake lock, hidden
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).
 
+- **Bulletin importer (`importer/`).** A dry run only: reads one shul's PDF bulletin by position and headings (no AI)
+  and lists what it would add, what needs a person and which times differ from the engine's. Writes nothing. Real
+  bulletins hold people's names, so they stay out of the repo.
+
 ## Conventions
 
 - Prettier: no semicolons, single quotes, width 100 (the engine/worker files run a little wider; keep to the file).

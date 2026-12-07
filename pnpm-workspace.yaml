@@ -1,6 +1,7 @@
 packages:
   - '.'
   - 'worker'
+  - 'importer'
   # The rules engine, and the design system (a git submodule, BeezyWorks/design-system).
   - 'packages/*'
 

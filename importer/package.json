@@ -1,0 +1,22 @@
+{
+  "name": "@beitecha/importer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Reads a shul's PDF bulletin and says what it would change in Beitecha. No AI.",
+  "type": "module",
+  "scripts": {
+    "dry-run": "tsx src/cli.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@beitecha/engine": "workspace:*",
+    "pdfjs-dist": "^5.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.11"
+  }
+}

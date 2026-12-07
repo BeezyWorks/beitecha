@@ -1,7 +1,7 @@
 /** Unit tests for the app's pure logic. The engine and the worker run their own (vitest). */
 module.exports = {
   preset: 'jest-expo',
-  testPathIgnorePatterns: ['/node_modules/', '/packages/', '/worker/'],
+  testPathIgnorePatterns: ['/node_modules/', '/packages/', '/worker/', '/importer/'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
     // @hebcal/core ships ESM only (the design system's Hebrew date uses it); point at the ESM entry.

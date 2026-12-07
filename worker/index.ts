@@ -144,8 +144,14 @@ async function route(request: Request, env: Env): Promise<Response> {
     return devCors(request, env, siddurCors(request, url, response))
   }
   if (url.pathname.startsWith('/v1/')) {
-    // The public reads are open to any origin; the keyed routes (and writes) carry no CORS headers at all.
-    if (!PUBLIC_V1.test(url.pathname)) return handleV1(request, env, url)
+    // The public reads are open to any origin; the keyed routes (and writes) carry no CORS headers outside local dev.
+    if (!PUBLIC_V1.test(url.pathname)) {
+      const keyed =
+        request.method === 'OPTIONS' && env.DEV_AUTH === '1'
+          ? new Response(null, { status: 204 })
+          : await handleV1(request, env, url)
+      return devCors(request, env, keyed)
+    }
     if (request.method === 'OPTIONS') return publicCors(new Response(null, { status: 204 }))
     return publicCors((await rateLimited(request, env, url)) ?? (await handleV1(request, env, url)))
   }

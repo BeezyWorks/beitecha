@@ -122,6 +122,10 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   display's notice rotation, the bulletin and the Siddur like yahrzeits (their own display blocks and print
   toggles, `days` ahead, a title). The admin has a tab for each, with the same CSV/JSON import, AI prompt and export
   (`aiOccasions.ts`; `show_as` column).
+- **Rav's questionnaire** (`/<slug>/rabbi`, `features/rabbi/`, a draft): zmanim and minyan times asked in a rav's
+  words, opened with an API key (which only gates it: no key can write settings or rules). Nothing is saved to the shul;
+  answers stay in the browser and are copied out as text. `zmanQuestions.ts` and `minyanim.ts` turn them into settings
+  and events for the preview. Unanswered means unchanged: never default a halachic choice.
 - **Display setups** (`settings.displays`, `display/setup.ts`): each at `/<slug>/display/<id>` (`/<slug>/display` is the
   first, or a default landscape one): landscape 1280×720 or portrait 720×1280, blocks on or off (the rest reflow),
   Shabbos focus (the Shabbos list takes the main place from Thursday night), theme, screen type and sleep (default

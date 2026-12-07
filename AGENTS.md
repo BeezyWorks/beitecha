@@ -104,6 +104,14 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   the Siddur app where it's installed, its web build elsewhere. The Siddur reads `GET /api/shuls/:slug` (CORS for its
   three web hosts only; the public reads are rate-limited per IP by `PUBLIC_LIMIT`, since CORS doesn't stop non-browsers) and computes with the same engine, so labels, dates and "next up" live in the engine
   (`makeT`, `labels.ts`, `nextUp.ts`), not here. A change to them is an engine commit both apps pick up.
+- **Calendar import** (`worker/feeds.ts`, `feedParse.ts`, `feedMerge.ts`; the admin's "From your calendar" under
+  "Dates & events"): a shul connects ICS links; their timed events become ordinary one-time events (exception ids
+  `ics-…`), synced hourly by cron and on demand. One-time ones come in a year ahead, repeating ones 90 days, one entry
+  per date; all-day ones are left out; unedited past ones are cleared after 30 days. The link and what the calendar
+  last said per event live in D1 (`calendar_feeds`), never in the public schedule. Merge is three-way per part (date
+  and time together, name, place, description, link): the calendar's change is taken unless the shul changed that part
+  too, then ours stays and the admin is asked. Deleted here stays deleted; dropped by the calendar is removed unless
+  worked on. Fields the calendar doesn't have are never touched.
 - **Off the bulletin** (`hideFromBulletin` on an event, recurring or one-time, or on a notice; `eventsOffBulletin`,
   `noticeOnBulletin`): left off the bulletin only, every time (an event takes its sponsorships and notices with it). Set in
   the admin ("On the bulletin") or by the MCP's `set_on_bulletin` (`event.bulletin`, `notice.bulletin`).

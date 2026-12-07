@@ -15,6 +15,7 @@ import {
   undoOne,
   undoSince,
 } from './changes'
+import { addFeed, listFeeds, removeFeed, resolveFeedItem, syncDueFeeds, syncNow } from './feeds'
 import { handleMcp } from './mcp'
 import { checkRavLink, clearRavAnswers, putRavAnswers, ravLink } from './rav'
 import { PUBLIC_V1, handleV1, publicCors } from './v1'
@@ -62,6 +63,11 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['DELETE', /^\/api\/shuls\/([^/]+)\/rav$/, (r, env, [slug]) => clearRavAnswers(r, env, slug)],
   ['GET', /^\/api\/shuls\/([^/]+)\/rav\/answers$/, (r, env, [slug]) => checkRavLink(r, env, slug)],
   ['PUT', /^\/api\/shuls\/([^/]+)\/rav\/answers$/, (r, env, [slug]) => putRavAnswers(r, env, slug)],
+  ['GET', /^\/api\/shuls\/([^/]+)\/feeds$/, (r, env, [slug]) => listFeeds(r, env, slug)],
+  ['POST', /^\/api\/shuls\/([^/]+)\/feeds$/, (r, env, [slug]) => addFeed(r, env, slug)],
+  ['POST', /^\/api\/shuls\/([^/]+)\/feeds\/([^/]+)\/sync$/, (r, env, [slug, id]) => syncNow(r, env, slug, id)],
+  ['POST', /^\/api\/shuls\/([^/]+)\/feeds\/([^/]+)\/resolve$/, (r, env, [slug, id]) => resolveFeedItem(r, env, slug, id)],
+  ['DELETE', /^\/api\/shuls\/([^/]+)\/feeds\/([^/]+)$/, (r, env, [slug, id], url) => removeFeed(r, env, slug, id, url)],
   ['POST', /^\/api\/invites\/([^/]+)$/, (r, env, [token]) => acceptInvite(r, env, token)],
 ]
 
@@ -170,5 +176,9 @@ async function route(request: Request, env: Env): Promise<Response> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     return noFraming(await route(request, env))
+  },
+  /** Connected calendars are read again on the schedule in wrangler.jsonc. */
+  async scheduled(_event: ScheduledController, env: Env): Promise<void> {
+    await syncDueFeeds(env)
   },
 }

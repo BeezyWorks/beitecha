@@ -134,7 +134,62 @@ export interface RavLink {
   submittedAt: number | null
 }
 
+/** What a connected calendar and the shul disagree about, or what was deleted here. */
+export interface FeedReview {
+  key: string
+  kind: 'conflict' | 'gone' | 'removed'
+  name: string
+  date: string
+  changes?: {
+    part: 'when' | 'name' | 'place' | 'description' | 'link'
+    ours: FeedFields
+    theirs: FeedFields
+  }[]
+}
+
+export interface FeedFields {
+  date: string
+  time: string
+  end: string | null
+  name: string
+  place: string
+  description: string
+  link: string
+}
+
+export interface CalendarFeed {
+  id: string
+  url: string
+  syncedAt: number | null
+  error: string | null
+  allDay: number
+  events: number
+  review: FeedReview[]
+}
+
+export interface Feeds {
+  /** The schedule's, so the admin knows to reload. */
+  revision: number
+  feeds: CalendarFeed[]
+}
+
+export type FeedChoice = 'theirs' | 'mine' | 'remove' | 'keep' | 'restore'
+
 export const api = {
+  feeds: async (slug: string) => (await request<Feeds>(`/api/shuls/${slug}/feeds`)).data,
+  addFeed: async (slug: string, url: string) =>
+    (await request<Feeds>(`/api/shuls/${slug}/feeds`, { body: { url } })).data,
+  syncFeed: async (slug: string, id: string) =>
+    (await request<Feeds>(`/api/shuls/${slug}/feeds/${id}/sync`, { body: {} })).data,
+  resolveFeed: async (slug: string, id: string, key: string, choice: FeedChoice) =>
+    (await request<Feeds>(`/api/shuls/${slug}/feeds/${id}/resolve`, { body: { key, choice } }))
+      .data,
+  removeFeed: async (slug: string, id: string, events: boolean) =>
+    (
+      await request<Feeds>(`/api/shuls/${slug}/feeds/${id}${events ? '?events=remove' : ''}`, {
+        method: 'DELETE',
+      })
+    ).data,
   /** The link for the rav, made on first asking, and the answers he sent. */
   ravLink: (slug: string) =>
     request<RavLink>(`/api/shuls/${slug}/rav`, { method: 'POST' }).then((r) => r.data),

@@ -16,6 +16,7 @@ import { oneTimePrompt, parseOneTime } from './aiItems'
 import { DateField } from './DateField'
 import { AnnouncedCard, AnnounceEditor, announceLabel } from './AnnounceEditor'
 import { DetailsEditor } from './DetailsEditor'
+import { FeedsCard } from './FeedsCard'
 import { linkProblem } from './forms'
 import { SectionPage } from './SectionPage'
 import { newId, useAdmin } from './store'
@@ -82,6 +83,14 @@ function EventForm({ initial, onDone }: { initial: DatedEvent; onDone: () => voi
           />
         </Stack>
       </Stack>
+      <Field
+        label="Description (optional)"
+        multiline
+        value={x.event.description?.en ?? ''}
+        onChangeText={(en) =>
+          setEvent({ description: en ? { ...x.event.description, en } : undefined })
+        }
+      />
       <DetailsEditor event={x.event} onChange={setEvent} oneTime />
       <AnnounceEditor event={x.event} onChange={setEvent} oneTime />
       <Field
@@ -194,6 +203,7 @@ export function CalendarTab({ today }: { today: DateString }) {
           onClose={() => setAi(false)}
         />
       )}
+      {!editing && <FeedsCard />}
       {!editing && <AnnouncedCard today={today} />}
       {!upcoming.length && !editing && (
         <Text variant="body" color={SemanticColor.TextSecondary}>
@@ -217,6 +227,11 @@ export function CalendarTab({ today }: { today: DateString }) {
             {x.event.room ? ` · ${x.event.room}` : ''}
             {x.event.location ? ` · ${x.event.location}` : ''}
           </Text>
+          {x.id.startsWith('ics-') && (
+            <Text variant="caption" color={SemanticColor.TextSecondary}>
+              From your calendar
+            </Text>
+          )}
           {!!x.note && (
             <Text variant="caption" color={SemanticColor.TextSecondary}>
               {x.note.en}

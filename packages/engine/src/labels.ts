@@ -12,6 +12,7 @@ import type {
   Weekday,
   ZmanId,
   ZmanKey,
+  ZmanOffset,
 } from './types'
 
 export const ZMAN_LABELS: Record<ZmanId, Localized> = {
@@ -145,7 +146,7 @@ export const NOTICE_LABELS: Record<NoticeKind, Localized> = {
 }
 
 /** Common opinions for when a fast ends, for the admin to pick from (the Siddur's are 6.45° and Rav Moshe's 7.12°). */
-export const FAST_ENDS_PRESETS: { key: string; label: string; value: { angle: number } | { minutes: number } }[] = [
+export const FAST_ENDS_PRESETS: { key: string; label: string; value: ZmanOffset }[] = [
   { key: 'standard', label: 'Standard (6.45°)', value: { angle: 6.45 } },
   { key: 'ravMoshe', label: 'Rav Moshe Feinstein (7.12°)', value: { angle: 7.12 } },
   { key: 'geonim595', label: 'Geonim, 3 small stars (5.95°)', value: { angle: 5.95 } },

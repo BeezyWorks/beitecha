@@ -7,18 +7,24 @@ import {
   type DateString,
   type Schedule,
   type ShulSettings,
+  type ZmanOffset,
 } from '@beitecha/engine'
 import React, { useState } from 'react'
 
 import { Field } from '@/components/Field'
+import { NumberField } from '@/components/NumberField'
+import { OffsetField } from '@/components/OffsetField'
+import { offsetKey, readOffset } from '@/lib/offset'
 import type { Answers } from './answers'
 import { parseTime, type MinyanTime, type Occasion } from './minyanim'
 import { chipLabel, presetsFor, sameTime } from './presets'
 import {
   ZMAN_QUESTIONS,
+  answerLabel,
   applyZmanAnswers,
   exampleDate,
   exampleTime,
+  isAnswer,
   type ZmanQuestion,
 } from './zmanQuestions'
 
@@ -40,8 +46,9 @@ export function ZmanimList({
   return (
     <Stack gap="sm">
       {ZMAN_QUESTIONS.map((q) => {
-        const option = q.options.find((o) => o.key === (picked[q.id] ?? q.current(settings)))
-        const time = option && exampleTime(chosen, option, exampleDate(q, today))
+        const key = picked[q.id] ?? q.current(settings)
+        const time =
+          key === undefined ? undefined : exampleTime(chosen, q, key, exampleDate(q, today))
         return (
           <Card key={q.id} onPress={() => onOpen(q)} accessibilityLabel={q.title}>
             <Stack direction="row" gap="md" align="center">
@@ -51,7 +58,7 @@ export function ZmanimList({
                 </Text>
                 <Text variant="bodyStrong">
                   {picked[q.id] ? '✓ ' : ''}
-                  {option?.label ?? 'Something of our own'}
+                  {answerLabel(q, key)}
                 </Text>
               </Stack>
               {time !== undefined && <Text variant="body">{clockFull(time)}</Text>}
@@ -66,6 +73,88 @@ export function ZmanimList({
   )
 }
 
+function Choice({
+  label,
+  detail,
+  selected,
+  time,
+  when,
+  onPress,
+}: {
+  label: string
+  detail?: string
+  selected: boolean
+  time?: number
+  when: string
+  onPress: () => void
+}) {
+  return (
+    <Card
+      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      borderWidth={2}
+      borderColor={selected ? SemanticColor.AccentPrimary : SemanticColor.BorderDefault}
+    >
+      <Stack direction="row" gap="md" align="center">
+        <Stack grow width={0} gap="xs">
+          <Text variant="bodyStrong">{label}</Text>
+          {!!detail && (
+            <Text variant="caption" color={SemanticColor.TextSecondary}>
+              {detail}
+            </Text>
+          )}
+        </Stack>
+        {time !== undefined && (
+          <Stack align="end">
+            <Text variant="bodyStrong">{clockFull(time)}</Text>
+            <Text variant="caption" color={SemanticColor.TextSecondary}>
+              {when}
+            </Text>
+          </Stack>
+        )}
+      </Stack>
+    </Card>
+  )
+}
+
+/** A shitah that isn't listed: any angle or minutes, with the time it gives. */
+function OwnShitah({
+  question,
+  start,
+  timeOf,
+  when,
+  onChange,
+}: {
+  question: ZmanQuestion
+  start: string
+  timeOf: (key: string) => number | undefined
+  when: string
+  onChange: (key: string) => void
+}) {
+  const [offset, setOffset] = useState<ZmanOffset>(() => readOffset(start) ?? { minutes: 72 })
+  const [minutes, setMinutes] = useState<number | undefined>(Number(start) || 18)
+  const key = question.own === 'minutes' ? String(minutes ?? '') : offsetKey(offset)
+  const valid = isAnswer(question, key)
+  const time = valid ? timeOf(key) : undefined
+  return (
+    <Card gap="md">
+      <Text variant="bodyStrong">Another shitah</Text>
+      {question.own === 'minutes' ? (
+        <NumberField label="Minutes before shkiah" value={minutes} onChange={setMinutes} />
+      ) : (
+        <OffsetField value={offset} onChange={setOffset} />
+      )}
+      {time !== undefined && (
+        <Text variant="body">
+          {clockFull(time)} {when}
+        </Text>
+      )}
+      <Button title="Use this" variant="outline" disabled={!valid} onPress={() => onChange(key)} />
+    </Card>
+  )
+}
+
 export function ZmanChoices({
   question,
   settings,
@@ -74,6 +163,7 @@ export function ZmanChoices({
   onChange,
 }: {
   question: ZmanQuestion
+  /** The shul's settings with his other answers on top, so each time shown is what he'd get. */
   settings: ShulSettings
   today: DateString
   value: string | undefined
@@ -81,43 +171,40 @@ export function ZmanChoices({
 }) {
   const date = exampleDate(question, today)
   const when = question.exampleDay ? DAY_NAME[question.exampleDay] : 'today'
-  const current = question.current(settings)
+  const timeOf = (key: string) => exampleTime(settings, question, key, date)
+  const picked = value ?? question.current(settings)
+  const listed = question.options.some((o) => o.key === picked)
   return (
     <Stack gap="sm" accessibilityRole="radiogroup">
-      {question.options.map((o) => {
-        const selected = o.key === (value ?? current)
-        const time = exampleTime(settings, o, date)
-        const detail = [o.detail, o.key === current && 'what we do now'].filter(Boolean).join(' · ')
-        return (
-          <Card
-            key={o.key}
-            onPress={() => onChange(o.key)}
-            accessibilityLabel={o.label}
-            accessibilityState={{ selected }}
-            borderWidth={2}
-            borderColor={selected ? SemanticColor.AccentPrimary : SemanticColor.BorderDefault}
-          >
-            <Stack direction="row" gap="md" align="center">
-              <Stack grow width={0} gap="xs">
-                <Text variant="bodyStrong">{o.label}</Text>
-                {!!detail && (
-                  <Text variant="caption" color={SemanticColor.TextSecondary}>
-                    {detail}
-                  </Text>
-                )}
-              </Stack>
-              {time !== undefined && (
-                <Stack align="end">
-                  <Text variant="bodyStrong">{clockFull(time)}</Text>
-                  <Text variant="caption" color={SemanticColor.TextSecondary}>
-                    {when}
-                  </Text>
-                </Stack>
-              )}
-            </Stack>
-          </Card>
-        )
-      })}
+      {!listed && picked !== undefined && (
+        <Choice
+          label={answerLabel(question, picked)}
+          selected
+          time={timeOf(picked)}
+          when={when}
+          onPress={() => onChange(picked)}
+        />
+      )}
+      {question.options.map((o) => (
+        <Choice
+          key={o.key}
+          label={o.label}
+          detail={o.detail}
+          selected={o.key === picked}
+          time={timeOf(o.key)}
+          when={when}
+          onPress={() => onChange(o.key)}
+        />
+      ))}
+      {question.own && (
+        <OwnShitah
+          question={question}
+          start={picked ?? ''}
+          timeOf={timeOf}
+          when={when}
+          onChange={onChange}
+        />
+      )}
     </Stack>
   )
 }

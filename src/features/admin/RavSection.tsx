@@ -25,7 +25,8 @@ export function RavSection({ slug }: { slug: string }) {
   const sent = link?.submittedAt
 
   const answers = link?.answers ? readAnswers(link.answers) : null
-  const zmanim = !!answers && Object.keys(answers.zmanim).length > 0
+  const zmanim =
+    !!answers && (Object.keys(answers.zmanim).length > 0 || answers.elevation !== undefined)
   const minyanim = answers ? buildMinyanim(answers.minyanim) : []
   const skipped = answers ? OCCASIONS.filter((o) => !answers.minyanim[o.id]) : []
 
@@ -78,7 +79,16 @@ export function RavSection({ slug }: { slug: string }) {
                 onPress={() =>
                   setSchedule({
                     ...schedule,
-                    settings: applyZmanAnswers(schedule.settings, answers.zmanim),
+                    settings: applyZmanAnswers(
+                      {
+                        ...schedule.settings,
+                        location: {
+                          ...schedule.settings.location,
+                          elevation: answers.elevation ?? schedule.settings.location.elevation,
+                        },
+                      },
+                      answers.zmanim,
+                    ),
                   })
                 }
               />

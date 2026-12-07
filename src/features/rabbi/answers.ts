@@ -1,9 +1,11 @@
 import { OCCASIONS, describeTime, type MinyanAnswers, type MinyanTime } from './minyanim'
-import { ZMAN_QUESTIONS } from './zmanQuestions'
+import { ZMAN_QUESTIONS, answerLabel, isAnswer } from './zmanQuestions'
 
 export interface Answers {
   /** Only what the rav picked, by question id. */
   zmanim: Record<string, string>
+  /** The shul's height in meters, if he gave it. */
+  elevation?: number
   /** He looked over the zmanim and passed the rest as they are. */
   zmanimOk?: boolean
   /** He looked over this week's minyanim and passed them. */
@@ -23,7 +25,7 @@ export function readAnswers(value: unknown): Answers {
   const zmanim: Record<string, string> = {}
   for (const q of ZMAN_QUESTIONS) {
     const key = object(v.zmanim)[q.id]
-    if (q.options.some((o) => o.key === key)) zmanim[q.id] = key as string
+    if (typeof key === 'string' && isAnswer(q, key)) zmanim[q.id] = key
   }
   const minyanim: MinyanAnswers = {}
   for (const o of OCCASIONS) {
@@ -41,6 +43,10 @@ export function readAnswers(value: unknown): Answers {
   }
   return {
     zmanim,
+    elevation:
+      typeof v.elevation === 'number' && v.elevation >= 0 && v.elevation < 5000
+        ? v.elevation
+        : undefined,
     minyanim,
     zmanimOk: v.zmanimOk === true,
     minyanimOk: v.minyanimOk === true,
@@ -51,8 +57,8 @@ export function readAnswers(value: unknown): Answers {
 /** His answers in words, for the gabbai. */
 export function describeAnswers(a: Answers): { title: string; answer: string }[] {
   const zmanim = ZMAN_QUESTIONS.flatMap((q) => {
-    const option = q.options.find((o) => o.key === a.zmanim[q.id])
-    return option ? [{ title: q.title, answer: option.label }] : []
+    const key = a.zmanim[q.id]
+    return key === undefined ? [] : [{ title: q.title, answer: answerLabel(q, key) }]
   })
   const minyanim = OCCASIONS.flatMap((o) => {
     const times = a.minyanim[o.id]
@@ -62,6 +68,9 @@ export function describeAnswers(a: Answers): { title: string; answer: string }[]
   })
   return [
     ...(a.zmanimOk ? [{ title: 'Zmanim', answer: 'Looked over; the rest are right' }] : []),
+    ...(a.elevation === undefined
+      ? []
+      : [{ title: 'Height of the shul', answer: `${a.elevation} meters` }]),
     ...zmanim,
     ...(a.minyanimOk ? [{ title: 'Minyanim', answer: 'Right as they are' }] : []),
     ...minyanim,

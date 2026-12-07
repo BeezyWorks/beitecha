@@ -10,6 +10,7 @@ import React from 'react'
 
 import { Field } from '@/components/Field'
 import { NumberField } from '@/components/NumberField'
+import { OffsetField } from '@/components/OffsetField'
 import { Segments } from '@/components/Segments'
 import { Select } from '@/components/Select'
 import { CustomZmanimCard } from './CustomZmanimCard'
@@ -33,7 +34,8 @@ export function ZmanimSection() {
   const fastEndsKey =
     FAST_ENDS_PRESETS.find((p) => JSON.stringify(p.value) === JSON.stringify(fastEnds))?.key ??
     'custom'
-  const havdalahMode = zmanim.havdalah && 'minutes' in zmanim.havdalah ? 'minutes' : 'angle'
+  const havdalah = zmanim.havdalah ?? { angle: 8.5 }
+  const tzeis = zmanim.tzeis ?? { angle: zmanim.tzeisAngle ?? 8.5 }
 
   return (
     <SectionPage
@@ -83,40 +85,52 @@ export function ZmanimSection() {
           value={zmanim.candleLightingMinutes ?? 18}
           onChange={(candleLightingMinutes) => setZmanim({ candleLightingMinutes })}
         />
-        <NumberField
-          label="Tzeis: degrees below the horizon"
-          value={zmanim.tzeisAngle ?? 8.5}
-          onChange={(tzeisAngle) => setZmanim({ tzeisAngle })}
-        />
+        {(
+          [
+            ['Alos hashachar (before netz)', zmanim.alos ?? { angle: 16.1 }, 'alos'],
+            ['Misheyakir (before netz)', zmanim.misheyakir ?? { angle: 11.5 }, 'misheyakir'],
+            ['Magen Avraham’s day (each end)', zmanim.mga ?? { minutes: 72 }, 'mga'],
+            ['Tzeis (after shkiah)', tzeis, 'tzeis'],
+            ['Motzei Shabbos / Havdalah (after shkiah)', havdalah, 'havdalah'],
+          ] as const
+        ).map(([label, value, key]) => (
+          <Stack key={key} gap="sm">
+            <Text variant="label" color={SemanticColor.TextSecondary}>
+              {label}
+            </Text>
+            <OffsetField
+              value={value}
+              onChange={(o) =>
+                setZmanim(
+                  key === 'tzeis' && 'angle' in o
+                    ? { tzeisAngle: o.angle, tzeis: undefined }
+                    : { [key]: o },
+                )
+              }
+            />
+          </Stack>
+        ))}
         <Stack gap="sm">
           <Text variant="label" color={SemanticColor.TextSecondary}>
-            Motzei Shabbos / Havdalah
+            Plag haminchah
           </Text>
           <Segments
             options={[
-              { key: 'angle', label: 'Sun angle' },
-              { key: 'minutes', label: 'Fixed minutes after sunset' },
+              { key: 'gra', label: 'GR"A' },
+              { key: 'mga', label: 'Magen Avraham' },
             ]}
-            value={havdalahMode}
-            onChange={(k) =>
-              setZmanim({ havdalah: k === 'minutes' ? { minutes: 50 } : { angle: 8.5 } })
-            }
+            value={zmanim.plag ?? 'gra'}
+            onChange={(plag) => setZmanim({ plag })}
           />
-          <NumberField
-            label={
-              havdalahMode === 'minutes' ? 'Minutes after sunset' : 'Degrees below the horizon'
-            }
-            value={
-              zmanim.havdalah
-                ? 'minutes' in zmanim.havdalah
-                  ? zmanim.havdalah.minutes
-                  : zmanim.havdalah.angle
-                : 8.5
-            }
-            onChange={(n) =>
-              n !== undefined &&
-              setZmanim({ havdalah: havdalahMode === 'minutes' ? { minutes: n } : { angle: n } })
-            }
+        </Stack>
+        <Stack direction="row" align="center" gap="md">
+          <Stack grow width={0}>
+            <Text variant="body">Mincha gedolah at least 30 minutes after chatzos</Text>
+          </Stack>
+          <ToggleSwitch
+            value={!!zmanim.minchaGedola30}
+            onValueChange={(minchaGedola30) => setZmanim({ minchaGedola30 })}
+            accessibilityLabel="Mincha gedolah at least 30 minutes after chatzos"
           />
         </Stack>
         <Stack gap="sm">
@@ -138,26 +152,7 @@ export function ZmanimSection() {
             }}
           />
           {fastEndsKey === 'custom' && (
-            <>
-              <Segments
-                options={[
-                  { key: 'angle', label: 'Sun angle' },
-                  { key: 'minutes', label: 'Minutes after sunset' },
-                ]}
-                value={'minutes' in fastEnds ? 'minutes' : 'angle'}
-                onChange={(k) =>
-                  setZmanim({ fastEnds: k === 'minutes' ? { minutes: 50 } : { angle: 6.45 } })
-                }
-              />
-              <NumberField
-                label={'minutes' in fastEnds ? 'Minutes after sunset' : 'Degrees below the horizon'}
-                value={'minutes' in fastEnds ? fastEnds.minutes : fastEnds.angle}
-                onChange={(n) =>
-                  n !== undefined &&
-                  setZmanim({ fastEnds: 'minutes' in fastEnds ? { minutes: n } : { angle: n } })
-                }
-              />
-            </>
+            <OffsetField value={fastEnds} onChange={(o) => setZmanim({ fastEnds: o })} />
           )}
         </Stack>
         <Stack direction="row" align="center" gap="md">
@@ -173,6 +168,21 @@ export function ZmanimSection() {
             accessibilityLabel="Use elevation"
           />
         </Stack>
+        {zmanim.useElevation && (
+          <Stack direction="row" align="center" gap="md">
+            <Stack grow width={0}>
+              <Text variant="body">Shaos zmaniyos at sea level</Text>
+              <Text variant="caption" color={SemanticColor.TextSecondary}>
+                Elevation for netz and shkiah only.
+              </Text>
+            </Stack>
+            <ToggleSwitch
+              value={!!zmanim.hoursAtSeaLevel}
+              onValueChange={(hoursAtSeaLevel) => setZmanim({ hoursAtSeaLevel })}
+              accessibilityLabel="Shaos zmaniyos at sea level"
+            />
+          </Stack>
+        )}
         {/* A custom zman can see sunrise and sunset from the shul's height on its own. */}
         {(zmanim.useElevation || zmanim.custom?.some((c) => c.elevation)) && (
           <NumberField

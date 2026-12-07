@@ -17,19 +17,20 @@ const time = (id: string, patch: Partial<MinyanTime>): MinyanTime => ({
 describe('zman questions', () => {
   it('reads each answer back as the current one', () => {
     for (const q of ZMAN_QUESTIONS)
-      for (const o of q.options) expect([q.id, q.current(o.apply(settings))]).toEqual([q.id, o.key])
+      for (const o of q.options)
+        expect([q.id, q.current(q.apply(settings, o.key)!)]).toEqual([q.id, o.key])
+  })
+
+  it('takes a shitah of the rav’s own', () => {
+    const own = { alos: 'a18', tzeis: 'z24', rt: 'z96', candles: '25' }
+    const applied = applyZmanAnswers(settings, own)
+    for (const [id, key] of Object.entries(own))
+      expect(ZMAN_QUESTIONS.find((q) => q.id === id)!.current(applied)).toBe(key)
+    expect(readAnswers({ zmanim: own }).zmanim).toEqual(own)
   })
 
   it('changes nothing when unanswered', () => {
     expect(applyZmanAnswers(settings, {})).toBe(settings)
-  })
-
-  it('swaps a built-in zman for the minutes view and back', () => {
-    const swapped = applyZmanAnswers(settings, { alos: 'alos72' })
-    expect(swapped.zmanim?.hidden).toContain('alos')
-    const back = applyZmanAnswers(swapped, { alos: 'angle' })
-    expect(back.zmanim?.hidden).not.toContain('alos')
-    expect(back.zmanim?.custom).toEqual([])
   })
 })
 
@@ -70,7 +71,10 @@ describe('answers from the link', () => {
       const minyanim = { [o.id]: presetsFor(o) }
       expect(readAnswers({ minyanim }).minyanim).toEqual(minyanim)
     }
-    const junk = readAnswers({ zmanim: { candles: '99' }, minyanim: { weekday: [null, {}] } })
+    const junk = readAnswers({
+      zmanim: { candles: '999', alos: 'a90', plag: 'x' },
+      minyanim: { weekday: [null, {}] },
+    })
     expect([junk.zmanim, junk.minyanim]).toEqual([{}, { weekday: [] }])
   })
 })

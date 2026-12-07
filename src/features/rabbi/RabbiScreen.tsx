@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 
 import { Centered } from '@/components/Centered'
 import { Field } from '@/components/Field'
+import { NumberField } from '@/components/NumberField'
 import { Page } from '@/components/Page'
 import { usePageTitle } from '@/components/PageTitle'
 import { ThemeRoot } from '@/components/ThemeRoot'
@@ -14,7 +15,7 @@ import { NO_ANSWERS, readAnswers, type Answers } from './answers'
 import { checkLink, sendAnswers } from './link'
 import { OCCASIONS } from './minyanim'
 import { MinyanChips, ThisWeek, ZmanChoices, ZmanimList } from './Steps'
-import type { ZmanQuestion } from './zmanQuestions'
+import { applyZmanAnswers, type ZmanQuestion } from './zmanQuestions'
 
 type Screen = 'hello' | 'zmanim' | 'minyanim' | number | 'more' | 'done'
 
@@ -54,12 +55,18 @@ function Wizard({ slug, token, feed }: { slug: string; token: string; feed: Shul
       <Page>
         <Text variant="pageHeader">{profile.name.en || profile.name.he}</Text>
         <Text variant="bodySerifLarge">
-          Shalom Rav. Let’s make sure the shul’s zmanim and davening times are the way you want
-          them. It’s mostly tapping, about five minutes.
+          Shalom Rav. The shul’s zmanim and zmanei tefillah, as you pasken them.
         </Text>
         <Button title="Start" size="lg" onPress={() => setScreen('zmanim')} />
       </Page>
     )
+
+  const height = answers.elevation ?? schedule.settings.location.elevation
+  // His answers so far, so every time shown is the one he'd get.
+  const chosen = applyZmanAnswers(
+    { ...schedule.settings, location: { ...schedule.settings.location, elevation: height } },
+    answers.zmanim,
+  )
 
   if (zman)
     return (
@@ -72,9 +79,16 @@ function Wizard({ slug, token, feed }: { slug: string; token: string; feed: Shul
             </Text>
           )}
         </Stack>
+        {zman.id === 'elevation' && (
+          <NumberField
+            label="Height of the shul (meters)"
+            value={height ?? 0}
+            onChange={(elevation) => update({ elevation })}
+          />
+        )}
         <ZmanChoices
           question={zman}
-          settings={schedule.settings}
+          settings={chosen}
           today={today}
           value={answers.zmanim[zman.id]}
           onChange={(key) => {
@@ -90,17 +104,12 @@ function Wizard({ slug, token, feed }: { slug: string; token: string; feed: Shul
     return (
       <Page key="zmanim">
         <Stack gap="xs">
-          <Text variant="pageHeader">Our zmanim</Text>
+          <Text variant="pageHeader">Zmanim</Text>
           <Text variant="body" color={SemanticColor.TextSecondary}>
-            This is what the shul goes by now. Tap anything that isn’t right.
+            What the shul goes by now. Tap any to change the shitah.
           </Text>
         </Stack>
-        <ZmanimList
-          settings={schedule.settings}
-          today={today}
-          picked={answers.zmanim}
-          onOpen={setZman}
-        />
+        <ZmanimList settings={chosen} today={today} picked={answers.zmanim} onOpen={setZman} />
         <Button
           title="These are right"
           size="lg"

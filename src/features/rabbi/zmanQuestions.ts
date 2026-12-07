@@ -8,17 +8,19 @@ import {
   type Schedule,
   type ShulSettings,
   type ZmanKey,
+  type ZmanOffset,
   type ZmanimSettings,
 } from '@beitecha/engine'
 
-/** The questions about zmanim, worded for a rav. Each option says what it does to the shul's settings. */
+import { offsetKey, offsetLabel, readOffset } from '@/lib/offset'
+
+/** The shitos the rav chooses between. An answer is a short key; a shitah of his own is one too (`a16.9`, `z90`). */
 
 export interface ZmanOption {
   key: string
   label: string
   detail?: string
-  apply: (s: ShulSettings) => ShulSettings
-  /** The zman whose time shows what this option would mean. */
+  /** The zman that shows what this option means, if not the question's. */
   example?: ZmanKey
 }
 
@@ -26,10 +28,15 @@ export interface ZmanQuestion {
   id: string
   title: string
   help: string
-  /** The example times are this Shabbos's or Friday's, not today's. */
+  /** The example times are this Friday's or Shabbos's, not today's. */
   exampleDay?: 'friday' | 'shabbos'
+  example?: ZmanKey
   options: ZmanOption[]
-  /** Which option the shul keeps now, if any. */
+  /** He may give his own: a distance from netz or shkiah, or a number of minutes. */
+  own?: 'before netz' | 'after shkiah' | 'day' | 'minutes'
+  /** The shul with this answer; undefined if the answer can't be read. */
+  apply: (s: ShulSettings, key: string) => ShulSettings | undefined
+  /** What the shul keeps now. */
   current: (s: ShulSettings) => string | undefined
 }
 
@@ -47,171 +54,102 @@ const show = (s: ShulSettings, ids: ZmanKey[], shown: ZmanKey[]) =>
     ],
   })
 
-/** A built-in zman replaced (or not) by one of our own: `custom` is the replacement, `all` every replacement. */
-const replace = (
-  s: ShulSettings,
-  builtIn: ZmanKey,
-  all: CustomZman[],
-  custom?: CustomZman,
-): ShulSettings => {
-  const ids = all.map((c) => c.id)
-  const kept = (s.zmanim?.custom ?? []).filter((c) => !ids.includes(c.id))
-  return show(
-    zmanim(s, { custom: custom ? [...kept, custom] : kept }),
-    [builtIn],
-    custom ? [] : [builtIn],
-  )
+type Side = 'before netz' | 'after shkiah' | ''
+
+const offsets = (side: Side, keys: string[], details: Record<string, string> = {}) =>
+  keys.map((key) => ({
+    key,
+    label: offsetLabel(readOffset(key)!, side),
+    detail: details[key],
+  }))
+
+const choose = (s: ShulSettings, key: string, set: (o: ZmanOffset) => Partial<ZmanimSettings>) => {
+  const o = readOffset(key)
+  return o && zmanim(s, set(o))
 }
 
-const ALOS: CustomZman[] = [72, 90].map((m) => ({
-  id: `alos${m}`,
-  name: { en: `Alos (${m} minutes)`, he: 'עלות השחר' },
-  from: 'sunrise',
-  minutes: -m,
+const pick = (options: ZmanOption[], key: string) => options.some((o) => o.key === key)
+
+const candles = [18, 20, 22, 30, 40].map((m) => ({
+  key: String(m),
+  label: `${m} minutes before shkiah`,
 }))
 
-const MISHEYAKIR: CustomZman[] = [
-  {
-    id: 'misheyakir102',
-    name: { en: 'Misheyakir', he: 'משיכיר' },
-    from: { degrees: 10.2, at: 'morning' },
-  },
-]
+const RT_NAME = { en: 'Rabbeinu Tam', he: 'רבנו תם' }
 
-const chosenReplacement = (s: ShulSettings, all: CustomZman[]) =>
-  s.zmanim?.custom?.find((c) => all.some((a) => a.id === c.id))?.id
+const rabbeinuTam = (o: ZmanOffset): CustomZman => ({
+  id: 'rt',
+  name: RT_NAME,
+  ...('angle' in o
+    ? { from: { degrees: o.angle, at: 'evening' } }
+    : 'minutes' in o
+      ? { from: 'sunset', minutes: o.minutes }
+      : { from: 'sunset', minutes: o.zmaniyos, zmani: { start: 'sunrise', end: 'sunset' } }),
+})
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
-const HAVDALAH = [
-  { key: 'a85', label: 'Three medium stars', detail: 'Sun 8.5° below', value: { angle: 8.5 } },
-  { key: 'm42', label: '42 minutes after shkia', value: { minutes: 42 } },
-  { key: 'm50', label: '50 minutes after shkia', value: { minutes: 50 } },
-  { key: 'm72', label: '72 minutes after shkia', detail: 'Rabbeinu Tam', value: { minutes: 72 } },
-]
+function currentRabbeinuTam(s: ShulSettings) {
+  const c = s.zmanim?.custom?.find((x) => x.id === 'rt')
+  if (!c) return 'none'
+  if (typeof c.from === 'object' && 'degrees' in c.from) return `a${c.from.degrees}`
+  return `${c.zmani ? 'z' : 'm'}${c.minutes}`
+}
 
 export const ZMAN_QUESTIONS: ZmanQuestion[] = [
   {
-    id: 'candles',
-    title: 'When do we light Shabbos candles?',
-    help: 'Minutes before shkia.',
-    exampleDay: 'friday',
-    options: [18, 20, 30, 40].map((m) => ({
-      key: String(m),
-      label: `${m} minutes before shkia`,
-      example: 'candleLighting',
-      apply: (s) => zmanim(s, { candleLightingMinutes: m }),
-    })),
-    current: (s) => String(s.zmanim?.candleLightingMinutes ?? 18),
-  },
-  {
-    id: 'havdalah',
-    title: 'When is Shabbos over?',
-    help: 'Used for havdalah and for Maariv on Motzei Shabbos and Yom Tov.',
-    exampleDay: 'shabbos',
-    options: HAVDALAH.map(({ value, ...o }) => ({
-      ...o,
-      example: 'havdalah',
-      apply: (s: ShulSettings) => zmanim(s, { havdalah: value }),
-    })),
-    current: (s) => HAVDALAH.find((o) => same(o.value, s.zmanim?.havdalah ?? { angle: 8.5 }))?.key,
-  },
-  {
-    id: 'tzeis',
-    title: 'On a regular weeknight, when is it night?',
-    help: 'Tzeis hakochavim, for a weeknight Maariv and Krias Shema.',
+    id: 'elevation',
+    title: 'Netz and shkiah: elevation',
+    help: 'Whether the height of the shul counts.',
+    example: 'sunset',
     options: [
-      { angle: 5.95, label: 'Three small stars', detail: 'Sun 5.95° below' },
-      { angle: 7.083, label: 'Three medium stars, close together', detail: 'Sun 7.083° below' },
-      { angle: 8.5, label: 'Three medium stars', detail: 'Sun 8.5° below, the later view' },
-    ].map(({ angle, ...o }) => ({
-      ...o,
-      key: String(angle),
-      example: 'tzeis',
-      apply: (s) => zmanim(s, { tzeisAngle: angle }),
-    })),
-    current: (s) => String(s.zmanim?.tzeisAngle ?? 8.5),
-  },
-  {
-    id: 'fasts',
-    title: 'When does a minor fast end?',
-    help: 'Tzom Gedalia, Asarah b’Teves, Taanis Esther and 17 Tammuz.',
-    options: FAST_ENDS_PRESETS.map((p) => ({
-      key: p.key,
-      label: p.label,
-      example: 'fastEnds',
-      apply: (s) => zmanim(s, { fastEnds: p.value }),
-    })),
-    current: (s) =>
-      FAST_ENDS_PRESETS.find((p) => same(p.value, s.zmanim?.fastEnds ?? { angle: 6.45 }))?.key,
+      { key: 'sea', label: 'Sea level for everything' },
+      {
+        key: 'netz',
+        label: 'Height for netz and shkiah only',
+        detail: 'And minutes counted from them. Shaos zmaniyos stay at sea level.',
+      },
+      { key: 'all', label: 'Height for everything', detail: 'Sof zman, chatzos and mincha too' },
+    ],
+    apply: (s, key) =>
+      ['sea', 'netz', 'all'].includes(key)
+        ? zmanim(s, { useElevation: key !== 'sea', hoursAtSeaLevel: key === 'netz' })
+        : undefined,
+    current: (s) => (!s.zmanim?.useElevation ? 'sea' : s.zmanim.hoursAtSeaLevel ? 'netz' : 'all'),
   },
   {
     id: 'alos',
-    title: 'When is alos hashachar?',
-    help: 'Dawn.',
-    options: [
-      {
-        key: 'angle',
-        label: 'By how dark the sky is',
-        detail: 'Sun 16.1° below. Moves with the season.',
-        example: 'alos',
-        apply: (s) => replace(s, 'alos', ALOS),
-      },
-      ...ALOS.map((c) => ({
-        key: c.id,
-        label: `${-c.minutes!} minutes before netz`,
-        example: c.id,
-        apply: (s: ShulSettings) => replace(s, 'alos', ALOS, c),
-      })),
-    ],
-    current: (s) => chosenReplacement(s, ALOS) ?? 'angle',
+    title: 'Alos hashachar',
+    help: '',
+    example: 'alos',
+    own: 'before netz',
+    options: offsets('before netz', ['a16.1', 'a19.8', 'm72', 'z72', 'm90', 'z90']),
+    apply: (s, key) => choose(s, key, (alos) => ({ alos })),
+    current: (s) => offsetKey(s.zmanim?.alos ?? { angle: 16.1 }),
   },
   {
     id: 'misheyakir',
-    title: 'What is the earliest time for tallis and tefillin?',
-    help: 'Misheyakir.',
-    options: [
-      {
-        key: 'standard',
-        label: 'The earlier view',
-        detail: 'Sun 11.5° below',
-        example: 'misheyakir',
-        apply: (s) => replace(s, 'misheyakir', MISHEYAKIR),
-      },
-      {
-        key: 'misheyakir102',
-        label: 'The later view',
-        detail: 'Sun 10.2° below',
-        example: 'misheyakir102',
-        apply: (s) => replace(s, 'misheyakir', MISHEYAKIR, MISHEYAKIR[0]),
-      },
-    ],
-    current: (s) => chosenReplacement(s, MISHEYAKIR) ?? 'standard',
+    title: 'Misheyakir',
+    help: 'Earliest tallis and tefillin.',
+    example: 'misheyakir',
+    own: 'before netz',
+    options: offsets('before netz', ['a11.5', 'a11', 'a10.2', 'm60', 'm52']),
+    apply: (s, key) => choose(s, key, (misheyakir) => ({ misheyakir })),
+    current: (s) => offsetKey(s.zmanim?.misheyakir ?? { angle: 11.5 }),
   },
   {
     id: 'shema',
-    title: 'Which sof zman Krias Shema and Tefillah do we publish?',
-    help: 'The Magen Avraham here counts the day from 72 minutes before netz to 72 after shkia.',
-    options: (
-      [
-        ['both', 'Both', 'sofZmanShma'],
-        ['gra', 'The Gra only', 'sofZmanShma'],
-        ['mga', 'The Magen Avraham only', 'sofZmanShmaMga'],
-      ] as const
-    ).map(([key, label, example]) => ({
-      key,
-      label,
-      example,
-      apply: (s) => {
-        const gra = ['sofZmanShma', 'sofZmanTefila']
-        const mga = ['sofZmanShmaMga', 'sofZmanTefilaMga']
-        return show(
-          s,
-          [...gra, ...mga],
-          key === 'both' ? [...gra, ...mga] : key === 'gra' ? gra : mga,
-        )
-      },
-    })),
+    title: 'Sof zman K"S and tefillah: which we publish',
+    help: '',
+    options: [
+      { key: 'both', label: 'Both GR"A and M"A', example: 'sofZmanShma' },
+      { key: 'gra', label: 'GR"A only', example: 'sofZmanShma' },
+      { key: 'mga', label: 'M"A only', example: 'sofZmanShmaMga' },
+    ],
+    apply: (s, key) => {
+      const gra = ['sofZmanShma', 'sofZmanTefila']
+      const mga = ['sofZmanShmaMga', 'sofZmanTefilaMga']
+      const shown = key === 'both' ? [...gra, ...mga] : key === 'gra' ? gra : mga
+      return ['both', 'gra', 'mga'].includes(key) ? show(s, [...gra, ...mga], shown) : undefined
+    },
     current: (s) => {
       const hidden = s.zmanim?.hidden ?? []
       const gra = !hidden.includes('sofZmanShma')
@@ -220,39 +158,141 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     },
   },
   {
-    id: 'netz',
-    title: 'Do netz and shkia count the height of our location?',
-    help: 'From a hill, the sun rises earlier and sets later than at sea level.',
+    id: 'mga',
+    title: 'The Magen Avraham’s day',
+    help: 'The same before netz and after shkiah.',
+    example: 'sofZmanShmaMga',
+    own: 'day',
+    options: offsets('', ['m72', 'z72', 'm90', 'z90', 'a16.1', 'a19.8']),
+    apply: (s, key) => choose(s, key, (mga) => ({ mga })),
+    current: (s) => offsetKey(s.zmanim?.mga ?? { minutes: 72 }),
+  },
+  {
+    id: 'minchaGedola',
+    title: 'Mincha gedolah',
+    help: '',
+    example: 'minchaGedola',
     options: [
-      {
-        key: 'sea',
-        label: 'No, figure them at sea level',
-        example: 'sunset',
-        apply: (s) => zmanim(s, { useElevation: false }),
-      },
-      {
-        key: 'height',
-        label: 'Yes, from our height',
-        example: 'sunset',
-        apply: (s) => zmanim(s, { useElevation: true }),
-      },
+      { key: 'zmanis', label: 'Half a shaah zmanis after chatzos' },
+      { key: 'half', label: 'Never less than 30 fixed minutes after chatzos' },
     ],
-    current: (s) => (s.zmanim?.useElevation ? 'height' : 'sea'),
+    apply: (s, key) =>
+      ['zmanis', 'half'].includes(key) ? zmanim(s, { minchaGedola30: key === 'half' }) : undefined,
+    current: (s) => (s.zmanim?.minchaGedola30 ? 'half' : 'zmanis'),
+  },
+  {
+    id: 'plag',
+    title: 'Plag haminchah',
+    help: '',
+    example: 'plag',
+    options: [
+      { key: 'gra', label: 'GR"A: the day from netz to shkiah' },
+      { key: 'mga', label: 'M"A: by the Magen Avraham’s day above' },
+    ],
+    apply: (s, key) => (key === 'gra' || key === 'mga' ? zmanim(s, { plag: key }) : undefined),
+    current: (s) => s.zmanim?.plag ?? 'gra',
+  },
+  {
+    id: 'candles',
+    title: 'Hadlakas neiros',
+    help: '',
+    exampleDay: 'friday',
+    example: 'candleLighting',
+    own: 'minutes',
+    options: candles,
+    apply: (s, key) =>
+      /^\d{1,2}$/.test(key) ? zmanim(s, { candleLightingMinutes: Number(key) }) : undefined,
+    current: (s) => String(s.zmanim?.candleLightingMinutes ?? 18),
+  },
+  {
+    id: 'tzeis',
+    title: 'Tzeis on a weeknight',
+    help: 'For Maariv and Krias Shema.',
+    example: 'tzeis',
+    own: 'after shkiah',
+    options: offsets('after shkiah', ['a8.5', 'a7.083', 'a5.95', 'm13.5', 'z13.5', 'm18', 'm72']),
+    apply: (s, key) =>
+      choose(s, key, (o) =>
+        'angle' in o ? { tzeisAngle: o.angle, tzeis: undefined } : { tzeis: o },
+      ),
+    current: (s) => offsetKey(s.zmanim?.tzeis ?? { angle: s.zmanim?.tzeisAngle ?? 8.5 }),
+  },
+  {
+    id: 'fasts',
+    title: 'End of a taanis',
+    help: 'The minor fasts.',
+    example: 'fastEnds',
+    own: 'after shkiah',
+    options: offsets(
+      'after shkiah',
+      FAST_ENDS_PRESETS.map((p) => offsetKey(p.value)),
+      { 'a7.12': 'Rav Moshe', m72: 'Rabbeinu Tam' },
+    ),
+    apply: (s, key) => choose(s, key, (fastEnds) => ({ fastEnds })),
+    current: (s) => offsetKey(s.zmanim?.fastEnds ?? { angle: 6.45 }),
+  },
+  {
+    id: 'havdalah',
+    title: 'Motzei Shabbos and Yom Tov',
+    help: 'Havdalah, and Maariv that follows it.',
+    exampleDay: 'shabbos',
+    example: 'havdalah',
+    own: 'after shkiah',
+    options: offsets('after shkiah', ['a8.5', 'm42', 'm50', 'm60', 'm72', 'z72'], {
+      m72: 'Rabbeinu Tam',
+      z72: 'Rabbeinu Tam',
+    }),
+    apply: (s, key) => choose(s, key, (havdalah) => ({ havdalah })),
+    current: (s) => offsetKey(s.zmanim?.havdalah ?? { angle: 8.5 }),
+  },
+  {
+    id: 'rt',
+    title: 'Rabbeinu Tam',
+    help: 'Listed as its own zman.',
+    exampleDay: 'shabbos',
+    example: 'rt',
+    own: 'after shkiah',
+    options: [
+      { key: 'none', label: 'We don’t list it' },
+      ...offsets('after shkiah', ['m72', 'z72', 'm90', 'z90', 'a16.1']),
+    ],
+    apply: (s, key) => {
+      const o = readOffset(key)
+      if (!o && key !== 'none') return undefined
+      const others = (s.zmanim?.custom ?? []).filter((c) => c.id !== 'rt')
+      return zmanim(s, { custom: o ? [...others, rabbeinuTam(o)] : others })
+    },
+    current: currentRabbeinuTam,
   },
   {
     id: 'selichos',
-    title: 'When do we start Selichos?',
+    title: 'Selichos',
     help: '',
-    options: (
-      [
-        ['ashkenaz', 'Ashkenaz: the Motzei Shabbos before Rosh Hashanah'],
-        ['sefard', 'Sefard: from Rosh Chodesh Elul'],
-        ['none', 'We don’t have a Selichos minyan'],
-      ] as const
-    ).map(([key, label]) => ({ key, label, apply: (s) => ({ ...s, selichos: key }) })),
+    options: [
+      { key: 'ashkenaz', label: 'Ashkenaz: from Motzei Shabbos before Rosh Hashanah' },
+      { key: 'sefard', label: 'Sefard: from Rosh Chodesh Elul' },
+      { key: 'none', label: 'No Selichos minyan' },
+    ],
+    apply: (s, key) =>
+      key === 'ashkenaz' || key === 'sefard' || key === 'none'
+        ? { ...s, selichos: key }
+        : undefined,
     current: (s) => s.selichos ?? 'ashkenaz',
   },
 ]
+
+/** Whether this answer is one of the question's, or a readable one of the rav's own. */
+export const isAnswer = (q: ZmanQuestion, key: string) =>
+  pick(q.options, key) || (!!q.own && !!q.apply({} as ShulSettings, key))
+
+export function answerLabel(q: ZmanQuestion, key: string | undefined) {
+  if (key === undefined) return 'Something else'
+  const option = q.options.find((o) => o.key === key)
+  if (option) return option.label
+  if (q.own === 'minutes') return `${key} minutes before shkiah`
+  const o = readOffset(key)
+  return o ? offsetLabel(o, q.own === 'day' ? '' : q.own) : key
+}
 
 /** The shul's settings with the chosen answers on top; an unanswered question changes nothing. */
 export function applyZmanAnswers(
@@ -260,8 +300,8 @@ export function applyZmanAnswers(
   answers: Record<string, string>,
 ): ShulSettings {
   return ZMAN_QUESTIONS.reduce((s, q) => {
-    const option = q.options.find((o) => o.key === answers[q.id])
-    return option ? option.apply(s) : s
+    const key = answers[q.id]
+    return (key !== undefined && q.apply(s, key)) || s
   }, settings)
 }
 
@@ -271,13 +311,16 @@ export function exampleDate(question: ZmanQuestion, today: DateString): DateStri
   return addDays(today, (target - weekdayOf(today) + 7) % 7)
 }
 
-export function exampleTime(settings: ShulSettings, option: ZmanOption, date: DateString) {
-  if (!option.example) return undefined
-  const empty: Schedule = {
-    settings: option.apply(settings),
-    events: [],
-    exceptions: [],
-    notices: [],
-  }
-  return new Calendar(empty).zmanimOn(date)[option.example]
+/** The time this answer gives, on top of the shul's other settings. */
+export function exampleTime(
+  settings: ShulSettings,
+  question: ZmanQuestion,
+  key: string,
+  date: DateString,
+) {
+  const zman = question.options.find((o) => o.key === key)?.example ?? question.example
+  const applied = zman && question.apply(settings, key)
+  if (!applied) return undefined
+  const empty: Schedule = { settings: applied, events: [], exceptions: [], notices: [] }
+  return new Calendar(empty).zmanimOn(date)[zman]
 }

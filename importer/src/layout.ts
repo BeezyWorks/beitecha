@@ -1,4 +1,4 @@
-import type { Item } from './pdf'
+import type { Item, Rule } from './pdf'
 
 export interface Line {
   text: string
@@ -63,9 +63,10 @@ function toLines(items: Item[], paragraphGap: number): Line[] {
 
 /**
  * Reading order: the full-width top of page 1 (header and announcement sponsors, all centred, so each line crosses
- * the middle), then every page's left column and right column.
+ * the middle), then every page band by band (some pages stack two sets of columns, parted by a rule), each band's
+ * left column and then its right.
  */
-export function layout(items: Item[]): { top: Line[]; body: Line[] } {
+export function layout(items: Item[], rules: Rule[] = []): { top: Line[]; body: Line[] } {
   // A row crosses the middle when no gutter parts it there, even if italics split it into several runs.
   const crossing = toLines(
     items.filter((i) => i.page === 1),
@@ -82,14 +83,21 @@ export function layout(items: Item[]): { top: Line[]; body: Line[] } {
   const floor = Math.min(...crossing.map((line) => line.y)) - 2
   const isTop = (i: Item) => i.page === 1 && i.y >= floor
   const pages = [...new Set(items.map((i) => i.page))].sort((a, b) => a - b)
-  const body = pages.flatMap((page) =>
-    [false, true].flatMap((right) =>
-      toLines(
-        items.filter((i) => i.page === page && !isTop(i) && i.x >= MIDDLE === right),
-        15,
-      ),
-    ),
-  )
+  const body = pages.flatMap((page) => {
+    const cuts = rules.filter((r) => r.page === page).map((r) => r.y)
+    const band = (i: Item) => cuts.filter((y) => y > i.y).length
+    const here = items.filter((i) => i.page === page && !isTop(i))
+    return [...new Set(here.map(band))]
+      .sort((a, b) => a - b)
+      .flatMap((n) =>
+        [false, true].flatMap((right) =>
+          toLines(
+            here.filter((i) => band(i) === n && i.x >= MIDDLE === right),
+            15,
+          ),
+        ),
+      )
+  })
   return { top: toLines(items.filter(isTop), 12.8), body }
 }
 

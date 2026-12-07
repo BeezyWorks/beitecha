@@ -1,4 +1,4 @@
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
 
 /** One run of text where it sits on the page (points, y from the bottom). */
 export interface Item {
@@ -11,12 +11,24 @@ export interface Item {
   str: string
 }
 
-export async function readItems(data: Uint8Array): Promise<Item[]> {
+/** A line drawn across the whole page: what is above it is read before what is below. */
+export interface Rule {
+  page: number
+  y: number
+}
+
+export async function readPdf(data: Uint8Array): Promise<{ items: Item[]; rules: Rule[] }> {
   const doc = await getDocument({ data, verbosity: 0 }).promise
   const out: Item[] = []
+  const rules: Rule[] = []
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p)
-    await page.getOperatorList() // loads the fonts, for their names
+    // The operator list also loads the fonts, for their names.
+    const { fnArray, argsArray } = await page.getOperatorList()
+    fnArray.forEach((fn, i) => {
+      const box = fn === OPS.constructPath ? argsArray[i][2] : undefined
+      if (box && box[2] - box[0] > 400 && box[3] - box[1] < 3) rules.push({ page: p, y: box[1] })
+    })
     const { items } = await page.getTextContent()
     for (const i of items) {
       if (!('str' in i) || !i.str.trim()) continue
@@ -35,5 +47,5 @@ export async function readItems(data: Uint8Array): Promise<Item[]> {
       })
     }
   }
-  return out
+  return { items: out, rules }
 }

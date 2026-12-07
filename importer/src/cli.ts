@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import type { Schedule } from '@beitecha/engine'
 
 import { parse } from './parse'
-import { readItems } from './pdf'
+import { readPdf } from './pdf'
 import { plan } from './plan'
 
 const args = process.argv.slice(2)
@@ -12,7 +12,8 @@ const json = args.includes('--json')
 const [file, slug = 'young-israel-of-st-louis'] = args.filter((a) => !a.startsWith('--'))
 if (!file) throw new Error('Usage: pnpm dry-run <bulletin.pdf> [shul-slug] [--json]')
 
-const bulletin = parse(await readItems(new Uint8Array(readFileSync(file))))
+const { items, rules } = await readPdf(new Uint8Array(readFileSync(file)))
+const bulletin = parse(items, rules)
 const response = await fetch(`https://beitecha.baderech.app/api/shuls/${slug}`)
 if (!response.ok) throw new Error(`Could not read the shul: ${response.status}`)
 const { schedule } = (await response.json()) as { schedule: Schedule }

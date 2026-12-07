@@ -1,5 +1,5 @@
 import { layout, unwrap, type Line } from './layout'
-import type { Item } from './pdf'
+import type { Item, Rule } from './pdf'
 
 export interface Timed {
   /** The civil dates the line is about. */
@@ -9,7 +9,7 @@ export interface Timed {
   time: string
 }
 export interface NewsItem {
-  section: 'shul' | 'jsu' | 'school' | 'community' | 'mazalTov' | 'condolence'
+  section: 'shul' | 'jsu' | 'school' | 'womens' | 'community' | 'mazalTov' | 'condolence'
   title: string
   text: string
 }
@@ -70,7 +70,11 @@ const shift = (date: string, days: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay()
 
-const SECTION_HEADINGS: [RegExp, NewsItem['section'] | 'yahrzeits' | 'cholim' | 'end'][] = [
+const SECTION_HEADINGS: [
+  RegExp,
+  NewsItem['section'] | 'sponsors' | 'yahrzeits' | 'cholim' | 'end',
+][] = [
+  [/^announcement sponsors$/i, 'sponsors'],
   [/^upcoming yahr/i, 'yahrzeits'],
   [/^refuah/i, 'cholim'],
   [/^mazal tov to\b(?!.*:)/i, 'mazalTov'],
@@ -78,14 +82,25 @@ const SECTION_HEADINGS: [RegExp, NewsItem['section'] | 'yahrzeits' | 'cholim' | 
   [/^jsu news$/i, 'jsu'],
   [/^community news$/i, 'community'],
   [/^school news$/i, 'school'],
-  [/^(baruch dayan|condolences)/i, 'condolence'],
+  [/^(baruch dayan|(our )?condolences)/i, 'condolence'],
+  [/^women[’']s division$/i, 'womens'],
   [/^shul office/i, 'end'],
 ]
 
+/** "May", "SEPT" or a misspelled "SEPTEMBR": the first three letters say which. */
+const monthIndex = (name: string) =>
+  MONTHS.findIndex((m) => m.startsWith(name.slice(0, 3).toLowerCase()))
+
+// "Saturday, December 5th", "SHAVUOT DAY I; Friday, May 22nd", "Monday, September 21st – Yom Kippur". It ends
+// there: "Tuesday, July 7th, to ensure…" in running text is not a heading.
 const DAY_HEADING = new RegExp(
-  `(?:${WEEKDAYS.join('|')}),\\s+(${MONTHS.join('|')})\\s+(\\d{1,2})`,
+  `^(?:[^:.]*[;,–-]\\s*)?(?:${WEEKDAYS.join('|')})(?:\\s+(?:evening|night|morning))?,?\\s+([a-z]+)\\s+(\\d{1,2})\\s*(?:st|nd|rd|th|h)?(?:\\s*[–-][^:]*)?$`,
   'i',
 )
+const dayHeading = (line: Line) => {
+  const m = line.items[0].bold && line.text.match(DAY_HEADING)
+  return m && monthIndex(m[1]) >= 0 ? m : null
+}
 
 const SPONSOR_LABEL = /^((?:[\p{L}’' ]+ )?(?:Kiddush|Shlishit)|V’shinantam)\s*:\s*(.*)$/iu
 
@@ -112,35 +127,34 @@ const titleCase = (s: string) =>
         .replace(/\b(Yi|Jsu|Yistl|Ncsy|Nscy|Eha)\b/g, (w) => w.toUpperCase())
     : s
 
-export function parse(items: Item[]): Bulletin {
-  const { top, body } = layout(items)
+export function parse(items: Item[], rules: Rule[] = []): Bulletin {
+  const { top, body } = layout(items, rules)
   const warnings: string[] = []
 
   const range = [
     ...top
       .map((l) => l.text)
       .join(' ')
-      .matchAll(/DAY\s+([A-Z]+)\s+(\d+)\s*(?:ST|ND|RD|TH)?\s+(\d{4})/gi),
-  ].map((m) => iso(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2])))
+      .matchAll(/\b([A-Z]{3,})\s+(\d{1,2})\s*(?:ST|ND|RD|TH)?,?\s+(\d{4})/gi),
+  ]
+    .filter((m) => monthIndex(m[1]) >= 0)
+    .map((m) => iso(Number(m[3]), monthIndex(m[1]), Number(m[2])))
   if (!range.length) throw new Error('This does not look like the bulletin: no dates in its header')
   const from = range[0]
   const to = range[1] ?? shift(from, 6)
+  // A wrong month would put a week's changes on another date: stop instead.
+  if (to <= from || to > shift(from, 16))
+    throw new Error(`The header's dates make no sense: ${from} to ${to}`)
   const shabbos = shift(from, (6 - weekdayOf(from) + 7) % 7)
 
-  const announcementSponsors: string[] = []
+  // Across the top as a rule; some weeks it is a section within a column instead.
   const start = top.findIndex((l) => /^announcement sponsors/i.test(l.text))
-  if (start >= 0) {
-    let current: string[] = []
-    for (const line of top.slice(start + 1)) {
-      if (line.gap && current.length) announcementSponsors.push(unwrap(current.splice(0)))
-      current.push(line.text)
-    }
-    if (current.length) announcementSponsors.push(unwrap(current))
-  }
+  const sponsorsAtTop = start >= 0 ? top.slice(start + 1) : []
 
   const sections: Record<string, Line[]> = { schedule: [] }
   const news: { section: NewsItem['section']; lines: Line[] }[] = []
-  let section = 'schedule'
+  // A long list of sponsors runs on into the columns, until the first day's heading.
+  let section = start >= 0 ? 'sponsors' : 'schedule'
   for (const line of body) {
     const heading = line.items[0].bold && SECTION_HEADINGS.find(([re]) => re.test(line.text))
     if (heading) {
@@ -148,15 +162,25 @@ export function parse(items: Item[]): Bulletin {
       continue
     }
     if (section === 'end') continue
-    if (['shul', 'jsu', 'school', 'community', 'mazalTov', 'condolence'].includes(section)) {
+    // A holiday's own times can be printed anywhere: a day heading, or its title over one, is the schedule again.
+    const title =
+      ['sponsors', 'yahrzeits', 'cholim'].includes(section) &&
+      line.items[0].bold &&
+      /[A-Z]{3}/.test(line.text) &&
+      line.text === line.text.toUpperCase()
+    if (title || dayHeading(line)) section = 'schedule'
+    if (
+      ['shul', 'jsu', 'school', 'womens', 'community', 'mazalTov', 'condolence'].includes(section)
+    ) {
       const last = news.at(-1)
       // A long heading wraps: all bold on one line, its colon on the next.
       const wrapped = last?.lines.length === 1 && !line.gap && isWrappedHeading(last.lines[0], line)
       const starts =
         !last ||
         last.section !== section ||
-        isHeading(line) ||
-        (section === 'mazalTov' && line.gap && line.items[0].bold)
+        (isHeading(line) && (line.gap || !last.lines.at(-1)!.text.startsWith('•'))) ||
+        (section === 'mazalTov' && line.gap && line.items[0].bold) ||
+        (section === 'condolence' && line.gap && !/^may the/i.test(line.text))
       if (starts && !wrapped) news.push({ section: section as NewsItem['section'], lines: [line] })
       else last!.lines.push(line)
     } else (sections[section] ??= []).push(line)
@@ -166,13 +190,31 @@ export function parse(items: Item[]): Bulletin {
     from,
     to,
     shabbos,
-    announcementSponsors,
+    announcementSponsors: paragraphs([...sponsorsAtTop, ...(sections.sponsors ?? [])]),
     ...parseSchedule(sections.schedule, shabbos, warnings),
     yahrzeits: parseYahrzeits(sections.yahrzeits ?? [], warnings),
     cholim: parseCholim(sections.cholim ?? []),
     news: news.map(({ section, lines }) => parseNews(section, lines)),
     warnings,
   }
+}
+
+/**
+ * One sponsor to a paragraph, which has a little more space above it than a line does. Where it has none, the
+ * paragraph before ends in a short centred line.
+ */
+function paragraphs(lines: Line[]): string[] {
+  const width = (l: Line) => l.items.at(-1)!.x + l.items.at(-1)!.width - l.items[0].x
+  const full = Math.max(...lines.map(width))
+  const out: string[][] = []
+  lines.forEach((line, i) => {
+    const last = lines[i - 1]
+    const above = last ? last.y - line.y : Infinity
+    const ended = last && /[.!]$/.test(last.text) && width(last) < full * 0.8
+    if (above > 12.8 || above < 0 || ended) out.push([line.text])
+    else out.at(-1)!.push(line.text)
+  })
+  return out.map(unwrap)
 }
 
 function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
@@ -184,10 +226,10 @@ function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
   for (const line of lines) {
     const { text } = line
     // "Saturday, December 5th", or "SHAVUOT DAY I; Friday, May 22nd".
-    const day = line.items[0].bold && text.match(DAY_HEADING)
+    const day = dayHeading(line)
     if (day) {
       const year = Number(shabbos.slice(0, 4))
-      const month = MONTHS.indexOf(day[1].toLowerCase())
+      const month = monthIndex(day[1])
       const dated = [year - 1, year, year + 1].map((y) => iso(y, month, Number(day[2])))
       dates = [dated.find((d) => Math.abs(Date.parse(d) - Date.parse(shabbos)) < 8 * 86_400_000)!]
       weekday = false
@@ -199,6 +241,8 @@ function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
       sponsor = null
       continue
     }
+    // A banner in capitals ("TURN CLOCKS BACK 1 HOUR") ends the dedication above it.
+    if (line.lead === text && text === text.toUpperCase() && /[A-Z]{4}/.test(text)) sponsor = null
     const label = line.items[0].bold && text.match(SPONSOR_LABEL)
     if (label) {
       sponsorships.push((sponsor = { label: label[1], lines: label[2] ? [label[2]] : [] }))
@@ -208,12 +252,16 @@ function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
       sponsor.lines.push(text)
       continue
     }
-    const timed = text.match(/^(.*?)\s*\.{3,}\s*(\d{1,2}):(\d{2})\s*(am|pm)$/i)
-    if (!timed) {
+    // "4:21 pm", or a range ("11:30 pm – 5:00 am", "10:30 – 11:00 am"), which counts from its start.
+    const timed = text.match(
+      /^(.*?)\s*\.{3,}\s*(\d{1,2}):(\d{2})\s*(am|pm)?(?:\s*[-–]\s*\d{1,2}:\d{2}\s*(am|pm))?$/i,
+    )
+    const half = timed?.[4] ?? timed?.[5]
+    if (!timed || !half || !timed[1]) {
       if (/\d:\d\d/.test(text)) warnings.push(`A line with a time that was not understood: ${text}`)
       continue
     }
-    const [, name, h, m, half] = timed
+    const [, name, h, m] = timed
     const time = `${String((Number(h) % 12) + (half.toLowerCase() === 'pm' ? 12 : 0)).padStart(2, '0')}:${m}`
     let on = dates
     if (weekday) {
@@ -308,6 +356,7 @@ function parseNews(section: NewsItem['section'], lines: Line[]): NewsItem {
     if (!/:$/.test(first.lead)) return { section, title: 'Mazal Tov', text }
     return parseNews('shul', lines)
   }
+  if (section === 'condolence') return { section, title: 'Condolences', text }
   if (!isHeading(first)) return { section, title: '', text }
   // "THANK YOU TO:" and the like head a list; everything else is "HEADING: body".
   const heading = isWrappedHeading(first, lines[1]) ? `${first.lead} ${lines[1].lead}` : first.lead

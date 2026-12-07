@@ -139,6 +139,71 @@ describe('lines split by formatting', () => {
   })
 })
 
+describe('what half a year of bulletins turned up', () => {
+  const header = (str: string) => at(120, 719, str, { bold: true, width: 370 })
+  it('reads a misspelled month, and refuses dates that make no sense', () => {
+    const b = parse([header('SATURDAY SEPTEMBR 12TH 2026 – FRIDAY SEPTEMBER 18TH 2026')])
+    expect([b.from, b.to]).toEqual(['2026-09-12', '2026-09-18'])
+    expect(() => parse([header('SATURDAY MAY 30TH 2026 – FRIDAY JUNE 5TH 2025')])).toThrow()
+  })
+  it('finishes the columns above a rule before those below it', () => {
+    const b = parse(
+      [
+        header('SATURDAY MAY 30TH 2026'),
+        at(36, 500, 'Saturday, May 30th', { bold: true }),
+        at(320, 500, 'UPCOMING YAHRTZEITS', { bold: true }),
+        at(320, 480, '15 Sivan Aleph Beis'),
+        at(36, 300, 'MAZAL TOV TO…', { bold: true }),
+        at(36, 280, 'The Gimmels', { bold: true }),
+        at(100, 280, 'on a new baby'),
+        at(320, 300, 'in Chicago.'),
+      ],
+      [{ page: 1, y: 320 }],
+    )
+    expect(b.yahrzeits).toHaveLength(1)
+    expect(b.news).toEqual([
+      { section: 'mazalTov', title: 'Mazal Tov', text: 'The Gimmels on a new baby in Chicago.' },
+    ])
+    expect(b.warnings).toEqual([])
+  })
+  it('reads announcement sponsors set in a column', () => {
+    const b = parse([
+      header('SATURDAY OCTOBER 31ST 2026'),
+      at(36, 600, 'ANNOUNCEMENT SPONSORS', { bold: true }),
+      at(36, 586, 'The Alephs with thanks'),
+      at(36, 575, 'to everyone.'),
+      at(36, 561, 'The Beises on a new home.'),
+      at(36, 540, 'Saturday, October 31st', { bold: true }),
+    ])
+    expect(b.announcementSponsors).toEqual([
+      'The Alephs with thanks to everyone.',
+      'The Beises on a new home.',
+    ])
+  })
+  it('follows a long sponsor list from its centred heading into the columns', () => {
+    const b = parse([
+      header('SATURDAY OCTOBER 31ST 2026'),
+      at(227, 652, 'ANNOUNCEMENT SPONSORS', { bold: true, width: 157 }),
+      at(36, 600, 'The Alephs with thanks.'),
+      at(36, 560, 'Saturday, October 31st', { bold: true }),
+      at(36, 540, 'Shacharit ........................ 9:00 am'),
+    ])
+    expect(b.announcementSponsors).toEqual(['The Alephs with thanks.'])
+    expect(b.times).toHaveLength(1)
+  })
+  it('goes back to the schedule at a holiday block, and reads a range', () => {
+    const b = parse([
+      header('SATURDAY JULY 18TH 2026'),
+      at(36, 500, 'UPCOMING YAHRTZEITS', { bold: true }),
+      at(36, 480, 'TISHA B’AV', { bold: true }),
+      at(36, 460, 'Wednesday Evening, July 22nd', { bold: true }),
+      at(36, 440, 'Learning ........................ 10:30 – 11:00 pm'),
+    ])
+    expect(b.times).toEqual([{ dates: ['2026-07-22'], label: 'Learning', time: '22:30' }])
+    expect(b.warnings).toEqual([])
+  })
+})
+
 describe('matching', () => {
   it('sees past a corrected typo', () => {
     expect(

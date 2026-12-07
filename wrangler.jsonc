@@ -28,7 +28,12 @@
   // Per-IP limit on the public reads (feed, directory, ICS). Generous: a whole minyan may scan the QR code from the
   // shul's wifi at once.
   "ratelimits": [{ "name": "PUBLIC_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
+  // The bulletin importer (worker/bulletin.ts): its summary goes out over Email Routing, and the addresses it
+  // listens on and writes to are secrets (IMPORT_ADDRESS, IMPORT_REPORT_TO).
+  "send_email": [{ "name": "REPORT" }],
   "vars": {
+    "IMPORT_SHUL": "young-israel-of-st-louis",
+    "IMPORT_FROM": "beitecha@baderech.app",
     "AUTH_URL": "https://auth.baderech.app",
     "PUBLIC_URL": "https://beitecha.baderech.app"
   }

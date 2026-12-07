@@ -1,4 +1,5 @@
-import { getDocument, OPS } from 'pdfjs-dist/legacy/build/pdf.mjs'
+// unpdf carries a build of pdf.js that also runs in a Worker.
+import { getDocumentProxy, getResolvedPDFJS } from 'unpdf'
 
 /** One run of text where it sits on the page (points, y from the bottom). */
 export interface Item {
@@ -18,7 +19,9 @@ export interface Rule {
 }
 
 export async function readPdf(data: Uint8Array): Promise<{ items: Item[]; rules: Rule[] }> {
-  const doc = await getDocument({ data, verbosity: 0 }).promise
+  const { OPS } = await getResolvedPDFJS()
+  // Without the extra properties this build leaves out font names, and so what is bold.
+  const doc = await getDocumentProxy(data, { verbosity: 0, fontExtraProperties: true })
   const out: Item[] = []
   const rules: Rule[] = []
   for (let p = 1; p <= doc.numPages; p++) {

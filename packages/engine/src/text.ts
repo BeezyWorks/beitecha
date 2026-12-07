@@ -3,7 +3,7 @@ export const LIMITS = {
   /** Names, titles, rooms, notes. */
   name: 100,
   /** A notice's text, an event's description, a dedication. */
-  text: 500,
+  text: 1200,
   /** The longest word, so one can't break the 1280×720 layout. */
   word: 40,
   link: 500,
@@ -12,8 +12,9 @@ export const LIMITS = {
   /** Yahrzeits, birthdays and anniversaries, each list. */
   people: 1000,
   /** Announcements, reminders and the like a connection has up at once. */
-  liveNotices: 5,
-  liveSponsors: 10,
+  /** Runaway guards for a connection: a weekly bulletin alone puts up a couple of dozen notices. */
+  liveNotices: 100,
+  liveSponsors: 50,
   liveEvents: 20,
   /** An announcement or reminder runs 14 days unless told, and never more than 90. */
   noticeDefaultDays: 14,

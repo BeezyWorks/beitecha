@@ -25,13 +25,30 @@ export const YOUNG_ISRAEL = {
   } as Partial<Record<NewsItem['section'], string>>,
 }
 
+export interface Change {
+  op: Operation
+  what: string
+}
 export interface Plan {
-  add: { op: Operation; what: string }[]
+  add: Change[]
+  /** Changes to something an earlier bulletin put up. */
+  update: Change[]
   /** Already in Beitecha. */
   already: string[]
   /** Needs a person: close to something there, or the API would refuse it. */
   review: string[]
   times: string[]
+}
+
+export interface PlanOptions {
+  /** The connection that writes. What it created, and nobody has edited since, it may update. */
+  connectionId: string
+  /** The shul's today. Default: the day before the bulletin starts, when it goes out. */
+  today?: string
+  /** What the connection last wrote to each notice, by id: a notice that differs was edited by hand. */
+  written?: Map<string, string>
+  /** Sponsorships and announcements only: no yahrzeits, refuah names or times. */
+  announcementsOnly?: boolean
 }
 
 const words = (s: string) =>
@@ -90,40 +107,61 @@ export function lastDay(body: string, from: string, fallback: string): string {
   return last > shift(from, 90) ? shift(from, 90) : last
 }
 
+/** A long link breaks the lobby screen's layout: the text names the site, and the notice carries the link. */
+export function tidyLinks(body: string): { text: string; link?: string } {
+  const url = /\b(?:https?:\/\/|www\.)[^\s,]+[^\s,.;:)]/g
+  const first = body.match(url)?.[0]
+  const text = body.replace(url, (u) =>
+    u.length > 40 ? u.replace(/^(https?:\/\/)?(www\.)?/, '').split(/[/?#]/)[0] : u,
+  )
+  return { text, ...(first && { link: first.startsWith('http') ? first : `https://${first}` }) }
+}
+
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+
 export function plan(
   bulletin: Bulletin,
   start: Schedule,
-  connectionId: string,
+  options: PlanOptions,
   config = YOUNG_ISRAEL,
 ): Plan {
-  const out: Plan = { add: [], already: [], review: [], times: [] }
-  // The day the bulletin goes out: the Friday before its Shabbos.
-  const today = shift(bulletin.from, -1)
+  const out: Plan = { add: [], update: [], already: [], review: [], times: [] }
+  const { connectionId, written } = options
+  const today = options.today ?? shift(bulletin.from, -1)
   let schedule = start
 
   /** Dry-runs the operation, so the API's own rules and limits apply. */
-  const propose = (op: Operation, what: string) => {
+  const propose = (op: Operation, what: string, list: Change[] = out.add) => {
     const result = applyOperation(schedule, op, { today, connectionId })
     if ('error' in result)
       out.review.push(`${what}: Beitecha would refuse it (${result.error.message})`)
     else {
       schedule = result.schedule
-      out.add.push({ op, what })
+      list.push({ op, what })
     }
   }
 
   const notices = () => schedule.notices as Notice[]
+  const ours = (n: Notice) => {
+    if (n.origin?.connectionId !== connectionId) return false
+    const last = written?.get(n.id)
+    return last === undefined || squash(last) === squash(text(n.text))
+  }
+  /** Notices already spoken for, so two items under one heading don't overwrite each other. */
+  const taken = new Set<string>()
 
-  for (const body of bulletin.announcementSponsors) {
+  for (const raw of bulletin.announcementSponsors) {
+    const body = tidyLinks(raw).text
+    const what = `Announcement sponsor: ${body}`
     const there = notices().find(
       (n) =>
+        !taken.has(n.id) &&
         n.kind === 'sponsor' &&
         n.sponsors === 'notices' &&
         n.from === bulletin.from &&
         overlap(text(n.text), body) >= SAME,
     )
-    if (there) out.already.push(`Announcement sponsor: ${body}`)
-    else
+    if (!there) {
       propose(
         {
           op: 'sponsor.create',
@@ -132,39 +170,114 @@ export function plan(
           to: bulletin.to,
           text: body,
         },
-        `Announcement sponsor: ${body}`,
+        what,
       )
+      continue
+    }
+    taken.add(there.id)
+    if (ours(there) && squash(text(there.text)) !== squash(body))
+      propose({ op: 'sponsor.update', id: there.id, text: body }, what, out.update)
+    else out.already.push(what)
   }
 
   for (const s of bulletin.sponsorships) {
-    const what = `${s.label}: ${s.text}`
+    const body = tidyLinks(s.text).text
+    const what = `${s.label}: ${body}`
     const name = config.sponsorships[foldName(s.label)]
     const event = schedule.events.find((e) => name && foldName(text(e.name)) === foldName(name))
     if (!event) {
       out.review.push(`${what}: no event in Beitecha is set up for "${s.label}"`)
       continue
     }
+    const target = { eventId: event.id, date: bulletin.shabbos }
     const there = notices().find(
       (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.shabbos,
     )
-    if (there) {
-      const theirs = [text(there.sponsoredBy), text(there.inHonorOf), text(there.text)].join(' ')
-      if (overlap(theirs, s.text) >= SAME && words(theirs).size > words(s.text).size / 2)
-        out.already.push(what)
-      else
-        out.review.push(
-          `${what}\n      Beitecha already has: ${text(there.sponsoredBy)} / ${text(there.text)}`,
-        )
-    } else
-      propose(
-        { op: 'sponsor.create', eventId: event.id, date: bulletin.shabbos, text: s.text },
-        what,
+    if (!there) {
+      propose({ op: 'sponsor.create', ...target, text: body }, what)
+      continue
+    }
+    const theirs = [text(there.sponsoredBy), text(there.inHonorOf), text(there.text)].join(' ')
+    if (squash(text(there.text)) === squash(body)) out.already.push(what)
+    else if (ours(there))
+      propose({ op: 'sponsor.create', ...target, text: body, replace: true }, what, out.update)
+    else if (overlap(theirs, body) >= SAME && words(theirs).size > words(body).size / 2)
+      out.already.push(what)
+    else
+      out.review.push(
+        `${what}\n      Left alone, Beitecha already has: ${[text(there.sponsoredBy), text(there.text)].filter(Boolean).join(' / ')}`,
       )
   }
 
+  if (!options.announcementsOnly) people(bulletin, start, out, propose)
+
+  for (const item of bulletin.news) {
+    const { text: body, link } = tidyLinks(item.text)
+    const what = `${item.title || 'Notice'}: ${body}`
+    const live = notices().filter((n) => n.kind !== 'sponsor' && !taken.has(n.id))
+    // "Mazal Tov" heads many different notices; any other heading names one.
+    const named = item.title && item.section !== 'mazalTov' && item.section !== 'condolence'
+    const there =
+      (named ? live.find((n) => foldName(text(n.title)) === foldName(item.title)) : undefined) ??
+      live.find((n) => overlap(text(n.text), body) >= SAME)
+    const to = lastDay(item.text, today, bulletin.to < today ? today : bulletin.to)
+    if (there) {
+      taken.add(there.id)
+      const same = squash(text(there.text)) === squash(body)
+      const runsOut = (there.to ?? there.from) < to
+      if (ours(there) && (!same || runsOut))
+        propose(
+          { op: 'notice.update', id: there.id, text: body, from: today, to, ...(link && { link }) },
+          what,
+          out.update,
+        )
+      else if (same || overlap(text(there.text), body) >= SAME) out.already.push(what)
+      else
+        out.review.push(
+          `${what}\n      Left alone, Beitecha has its own "${text(there.title)}": ${text(there.text)}`,
+        )
+      continue
+    }
+    const category = schedule.settings.noticeCategories?.find(
+      (c) => text(c.name) === config.categories[item.section],
+    )?.id
+    const kind =
+      item.section === 'mazalTov'
+        ? 'simcha'
+        : item.section === 'condolence'
+          ? 'condolence'
+          : 'announcement'
+    const before = out.add.length
+    propose(
+      {
+        op: 'notice.create',
+        kind,
+        ...(item.title && { title: item.title }),
+        text: body,
+        from: today,
+        to,
+        ...(category && kind === 'announcement' && { category }),
+        ...(link && { link }),
+      },
+      what,
+    )
+    if (out.add.length > before) taken.add(schedule.notices.at(-1)!.id)
+  }
+
+  if (!options.announcementsOnly) out.times = compareTimes(bulletin, start)
+  return out
+}
+
+/** Yahrzeits and refuah names. */
+function people(
+  bulletin: Bulletin,
+  start: Schedule,
+  out: Plan,
+  propose: (op: Operation, what: string) => void,
+) {
   for (const y of bulletin.yahrzeits) {
     const what = `Yahrzeit ${y.day}/${y.month} ${y.name}`
-    const same = (schedule.yahrzeits ?? []).find(
+    const same = (start.yahrzeits ?? []).find(
       (p) => foldName(text(p.displayName)) === foldName(y.name),
     )
     if (!same)
@@ -191,51 +304,6 @@ export function plan(
   for (const c of start.cholim ?? [])
     if (!listed.has(foldName(c.name.he || c.name.en)))
       out.review.push(`Refuah: ${c.name.he || c.name.en} is in Beitecha but not in this bulletin`)
-
-  const friday = today
-  for (const item of bulletin.news) {
-    const what = `${item.title || 'Notice'}: ${item.text}`
-    const live = notices().filter((n) => n.kind !== 'sponsor')
-    const titled =
-      item.title && item.section !== 'mazalTov'
-        ? live.find((n) => foldName(text(n.title)) === foldName(item.title))
-        : undefined
-    const there = titled ?? live.find((n) => overlap(text(n.text), item.text) >= 0.6)
-    if (there) {
-      if (overlap(text(there.text), item.text) >= SAME) out.already.push(what)
-      else
-        out.review.push(
-          `${what}\n      Beitecha has a different "${text(there.title)}": ${text(there.text)}`,
-        )
-      continue
-    }
-    const link = item.text.match(/https?:\/\/[^\s,]+[^\s,.)]/)?.[0]
-    const category = schedule.settings.noticeCategories?.find(
-      (c) => text(c.name) === config.categories[item.section],
-    )?.id
-    const kind =
-      item.section === 'mazalTov'
-        ? 'simcha'
-        : item.section === 'condolence'
-          ? 'condolence'
-          : 'announcement'
-    propose(
-      {
-        op: 'notice.create',
-        kind,
-        ...(item.title && { title: item.title }),
-        text: item.text,
-        from: friday,
-        to: lastDay(item.text, friday, bulletin.to),
-        ...(category && kind === 'announcement' && { category }),
-        ...(link && { link }),
-      },
-      what,
-    )
-  }
-
-  out.times = compareTimes(bulletin, start)
-  return out
 }
 
 /** Nothing is written for a time: each one is checked against what Beitecha computes. */

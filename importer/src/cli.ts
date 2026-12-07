@@ -19,13 +19,14 @@ if (!response.ok) throw new Error(`Could not read the shul: ${response.status}`)
 const { schedule } = (await response.json()) as { schedule: Schedule }
 // The connection that already writes to this shul, so its limits count what it has up.
 const connection = schedule.notices.find((n) => n.origin)?.origin?.connectionId ?? 'dry-run'
-const result = plan(bulletin, schedule, connection)
+const result = plan(bulletin, schedule, { connectionId: connection })
 
 if (json) console.log(JSON.stringify({ bulletin, plan: result }, null, 2))
 else {
   console.log(`Bulletin ${bulletin.from} to ${bulletin.to}`)
   for (const [title, lines] of [
     ['Would add', result.add.map((a) => a.what)],
+    ['Would update', result.update.map((a) => a.what)],
     ['Needs a person', result.review],
     ['Times that differ', result.times],
     ['Already there', result.already],

@@ -38,7 +38,7 @@ import {
 /** Operations are small; anything bigger is not one. */
 export const MAX_OPERATION_BYTES = 8 * 1024
 /** Writes a connection may make in one of the shul's days (applied or waiting). */
-export const DAILY_WRITES = 50
+export const DAILY_WRITES = 200
 /** Edits of other people's items and removals a connection may have applied in a day before a gabbai must look. */
 export const DAILY_GUARDED = 3
 export const IDEMPOTENCY_MS = 24 * 3_600_000

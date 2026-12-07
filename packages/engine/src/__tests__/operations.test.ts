@@ -152,10 +152,10 @@ describe('sponsorships', () => {
 
   it('caps live sponsorships per connection', () => {
     let s: Schedule = base
-    const days = ['2026-10-31', '2026-11-07', '2026-11-14', '2026-11-21', '2026-11-28', '2026-12-05', '2026-12-12', '2026-12-19', '2026-12-26', '2027-01-02']
-    for (const d of days) s = apply(s, { op: 'sponsor.create', ref: `kiddush@${d}`, sponsoredBy: 'X' })
-    expect(err(run(s, { op: 'sponsor.create', ref: 'kiddush@2027-01-09', sponsoredBy: 'X' })).code).toBe('limit')
-    expect(ok(run(s, { op: 'sponsor.create', ref: 'kiddush@2027-01-09', sponsoredBy: 'X' }, 'other')).schedule.notices).toHaveLength(11)
+    const day: Operation = { op: 'sponsor.create', from: today, sponsoredBy: 'X' }
+    for (let i = 0; i < LIMITS.liveSponsors; i++) s = apply(s, day)
+    expect(err(run(s, day)).code).toBe('limit')
+    expect(ok(run(s, day, 'other')).schedule.notices).toHaveLength(LIMITS.liveSponsors + 1)
   })
 })
 
@@ -188,21 +188,21 @@ describe('notices', () => {
   it('checks category and link, and cleans text', () => {
     expect(err(run(base, { ...create, category: 'nope' })).code).toBe('invalid')
     expect(err(run(base, { ...create, link: 'http://example.org' })).code).toBe('invalid')
-    expect(err(run(base, { ...create, text: 'x'.repeat(501) })).code).toBe('invalid')
+    expect(err(run(base, { ...create, text: 'x'.repeat(LIMITS.text + 1) })).code).toBe('invalid')
     expect(apply(base, { ...create, text: 'Hi\u202E there', link: 'https://example.org/x' }).notices[0]).toMatchObject({ text: { en: 'Hi there' }, link: 'https://example.org/x' })
   })
 
-  it('allows five live notices per connection, and a new one once one is past', () => {
+  it('caps live notices per connection, and allows a new one once one is past', () => {
+    const cap = LIMITS.liveNotices
     let s: Schedule = base
-    for (let i = 0; i < 5; i++) s = apply(s, { ...create, text: `Notice ${i}` })
-    const e = err(run(s, create))
-    expect(e.code).toBe('limit')
-    expect(ok(run(s, create, 'conn2')).schedule.notices).toHaveLength(6)
+    for (let i = 0; i < cap; i++) s = apply(s, { ...create, text: `Notice ${i}` })
+    expect(err(run(s, create)).code).toBe('limit')
+    expect(ok(run(s, create, 'conn2')).schedule.notices).toHaveLength(cap + 1)
     const gone = apply(s, { op: 'notice.delete', id: s.notices[0].id })
-    expect(apply(gone, create).notices).toHaveLength(5)
+    expect(apply(gone, create).notices).toHaveLength(cap)
     // A notice that has ended doesn't count.
     const past = { ...s, notices: s.notices.map((x, i) => (i === 0 ? { ...x, from: '2026-09-01', to: '2026-09-02' } : x)) }
-    expect(apply(past, create).notices).toHaveLength(6)
+    expect(apply(past, create).notices).toHaveLength(cap + 1)
   })
 
   it('updates and deletes, keeping the rest', () => {

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Env } from '../env'
 import worker from '../index'
 
+import { DAILY_WRITES } from '../v1write'
 const ORIGIN = 'https://beitecha.test'
 const testEnv = env as unknown as Env
 const db = testEnv.DB
@@ -736,7 +737,7 @@ describe('applied or pending', () => {
     )
   })
 
-  it('caps writes at 50 a day and pending changes at 50 a connection', async () => {
+  it('caps writes a day, and pending changes at 50 a connection', async () => {
     const f = await fixture()
     const review = await another(f, { mode: 'review' })
     const id = (await shulRow(f.slug)).id
@@ -748,11 +749,11 @@ describe('applied or pending', () => {
         )
         .bind(`fill-${conn}-${i}-${status}`, id, conn, status, at)
         .run()
-    for (let i = 0; i < 49; i++) await insert(f.keyId, 'applied', Date.now(), i)
+    for (let i = 0; i < DAILY_WRITES - 1; i++) await insert(f.keyId, 'applied', Date.now(), i)
     expect(
-      (await send(f, { op: 'notice.create', kind: 'announcement', text: 'Fiftieth' })).data.status,
+      (await send(f, { op: 'notice.create', kind: 'announcement', text: 'The last one' })).data.status,
     ).toBe('applied')
-    const over = await send(f, { op: 'notice.create', kind: 'announcement', text: 'Fifty-first' })
+    const over = await send(f, { op: 'notice.create', kind: 'announcement', text: 'One too many' })
     expect(over.status).toBe(429)
     expect(over.data.error.code).toBe('daily_limit')
     // Yesterday's writes don't count.

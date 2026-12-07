@@ -11,12 +11,15 @@
   },
   "dependencies": {
     "@beitecha/engine": "workspace:*",
-    "pdfjs-dist": "^5.4.0"
+    "unpdf": "^1.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "vitest": "^4.1.11"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

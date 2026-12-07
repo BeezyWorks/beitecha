@@ -128,7 +128,18 @@ export interface NewConnection {
   expiresInDays?: number
 }
 
+export interface RavLink {
+  url: string
+  answers: unknown
+  submittedAt: number | null
+}
+
 export const api = {
+  /** The link for the rav, made on first asking, and the answers he sent. */
+  ravLink: (slug: string) =>
+    request<RavLink>(`/api/shuls/${slug}/rav`, { method: 'POST' }).then((r) => r.data),
+  clearRavAnswers: (slug: string) =>
+    request<null>(`/api/shuls/${slug}/rav`, { method: 'DELETE' }),
   /** `null` when unchanged since `etag`. */
   async feed(slug: string, etag?: string | null) {
     const res = await request<ShulFeed>(`/api/shuls/${slug}`, {

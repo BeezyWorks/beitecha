@@ -6,6 +6,7 @@ export type SectionKey =
   | 'programs'
   | 'events'
   | 'zmanim'
+  | 'rav'
   | 'sponsorships'
   | 'announcements'
   | 'cholim'
@@ -31,6 +32,7 @@ export const SECTION_GROUPS: { title?: string; sections: { key: SectionKey; labe
         { key: 'shiurim', label: 'Shiurim' },
         { key: 'programs', label: 'Kiddush & programs' },
         { key: 'events', label: 'Dates & events' },
+        { key: 'rav', label: 'Ask the rav' },
       ],
     },
     {

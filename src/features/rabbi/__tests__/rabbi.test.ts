@@ -1,5 +1,7 @@
 import { Calendar, computeDays, validate, type ShulSettings } from '@beitecha/engine'
 
+import { readAnswers } from '../answers'
+import { presetsFor } from '../presets'
 import { OCCASIONS, buildMinyanim, newTime, parseTime, type MinyanTime } from '../minyanim'
 import { ZMAN_QUESTIONS, applyZmanAnswers } from '../zmanQuestions'
 
@@ -59,5 +61,16 @@ describe('minyan answers', () => {
     const shacharis = days.map((d) => d.events.find((e) => e.id === 'shacharis')?.time?.minutes)
     // Sunday, Monday … Shabbos. Friday the 25th is a legal holiday, so it keeps Sunday's time.
     expect(shacharis).toEqual([480, 390, 390, 390, 390, 480, 540])
+  })
+})
+
+describe('answers from the link', () => {
+  it('keeps every tapped time and drops what it cannot read', () => {
+    for (const o of OCCASIONS) {
+      const minyanim = { [o.id]: presetsFor(o) }
+      expect(readAnswers({ minyanim }).minyanim).toEqual(minyanim)
+    }
+    const junk = readAnswers({ zmanim: { candles: '99' }, minyanim: { weekday: [null, {}] } })
+    expect([junk.zmanim, junk.minyanim]).toEqual([{}, { weekday: [] }])
   })
 })

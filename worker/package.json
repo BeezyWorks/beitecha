@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@beitecha/engine": "workspace:*",
+    "ical.js": "^2.2.1",
     "jose": "^6.2.15"
   },
   "devDependencies": {

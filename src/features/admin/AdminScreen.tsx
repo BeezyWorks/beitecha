@@ -14,6 +14,7 @@ import { useIsCompact } from '@/lib/useIsCompact'
 import { CalendarTab } from './CalendarTab'
 import { ConnectSection } from './ConnectSection'
 import { PendingSection } from './PendingSection'
+import { RavSection } from './RavSection'
 import { RecentSection } from './RecentSection'
 import { useConnect, pendingCountOf } from './connectStore'
 import { CholimTab } from './CholimTab'
@@ -133,6 +134,7 @@ export function AdminScreen({ slug }: { slug: string }) {
       {section === 'programs' && <EventsSection kind="other" today={today} />}
       {section === 'events' && <CalendarTab today={today} />}
       {section === 'zmanim' && <ZmanimSection />}
+      {section === 'rav' && <RavSection slug={slug} />}
       {section === 'sponsorships' && <NoticesSection kind="sponsor" today={today} />}
       {section === 'announcements' && <NoticesSection kind="announcement" today={today} />}
       {section === 'cholim' && <CholimTab today={today} />}

@@ -1,5 +1,5 @@
 import { Button, ProgressBar, SemanticColor, Stack, Text } from '@beezyworks/design'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 import { Centered } from '@/components/Centered'
 import { Field } from '@/components/Field'
@@ -10,166 +10,251 @@ import { useShulClock } from '@/features/luach/useShulClock'
 import { useShulFeed } from '@/features/luach/useShulFeed'
 import type { ShulFeed } from '@/lib/api'
 import { storage } from '@/lib/storage'
-import { checkKey } from './key'
-import { MinyanTimes, ZmanChoices } from './Questions'
-import { Review } from './Review'
-import { NO_ANSWERS, STEPS, stepTitle, type Answers } from './steps'
+import { NO_ANSWERS, readAnswers, type Answers } from './answers'
+import { checkLink, sendAnswers } from './link'
+import { OCCASIONS } from './minyanim'
+import { MinyanChips, ThisWeek, ZmanChoices, ZmanimList } from './Steps'
+import type { ZmanQuestion } from './zmanQuestions'
 
-const answersKey = (slug: string) => `beitecha.rabbi.${slug}`
+type Screen = 'hello' | 'zmanim' | 'minyanim' | number | 'more' | 'done'
 
-function saved(slug: string): Answers {
-  try {
-    return { ...NO_ANSWERS, ...JSON.parse(storage.get(answersKey(slug)) ?? '{}') }
-  } catch {
-    return NO_ANSWERS
-  }
-}
-
-function KeyGate({ slug, name, onOpen }: { slug: string; name: string; onOpen: () => void }) {
-  const [key, setKey] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const open = async () => {
-    setBusy(true)
-    const problem = await checkKey(slug, key.trim())
-    setBusy(false)
-    setError(problem)
-    if (!problem) onOpen()
-  }
-  return (
-    <Page>
-      <Text variant="pageHeader">{name}</Text>
-      <Text variant="bodySerifLarge">
-        A few questions for the rav about zmanim and davening times. It takes about ten minutes, you
-        can skip anything, and your answers are kept on this device.
-      </Text>
-      <Field
-        label="Your key"
-        help="The gabbai gives you this. It starts with bk_sec_."
-        value={key}
-        onChangeText={setKey}
-        onSubmitEditing={open}
-        autoCapitalize="none"
-        secureTextEntry
-        error={error}
-      />
-      <Button title={busy ? 'Checking…' : 'Start'} onPress={open} />
-    </Page>
-  )
-}
-
-function Questionnaire({ slug, feed }: { slug: string; feed: ShulFeed }) {
+function Wizard({ slug, token, feed }: { slug: string; token: string; feed: ShulFeed }) {
   const { schedule, profile } = feed
   const { today } = useShulClock(schedule.settings.location.timeZone, 60_000)
-  const [answers, setAnswers] = useState(() => saved(slug))
-  const [index, setIndex] = useState(0)
-  const step = STEPS[index]
-  const update = (next: Answers) => {
+  const store = `beitecha.rabbi.${slug}`
+  const [answers, setAnswers] = useState<Answers>(() => {
+    try {
+      return readAnswers(JSON.parse(storage.get(store) ?? 'null'))
+    } catch {
+      return NO_ANSWERS
+    }
+  })
+  const [screen, setScreen] = useState<Screen>('hello')
+  const [zman, setZman] = useState<ZmanQuestion | null>(null)
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const update = (patch: Partial<Answers>) => {
+    const next = { ...answers, ...patch }
     setAnswers(next)
-    storage.set(answersKey(slug), JSON.stringify(next))
+    storage.set(store, JSON.stringify(next))
   }
-  const answered =
-    step.section === 'Zmanim'
-      ? !!answers.zmanim[step.id]
-      : step.section === 'Minyanim'
-        ? !!answers.minyanim[step.occasion.id]
-        : !!answers.notes[step.id]?.trim()
-  const help =
-    step.section === 'Zmanim'
-      ? step.zman.help
-      : step.section === 'Minyanim'
-        ? step.occasion.help
-        : step.section === 'More'
-          ? step.open.help
-          : ''
+  const hasMinyanim = schedule.events.some((e) => e.kind === 'tefila')
+  const toMinyanim = () => setScreen(hasMinyanim ? 'minyanim' : 0)
 
-  return (
-    // Keyed by step so each question starts at the top, with its own fields.
-    <Page key={step.id}>
-      <Stack gap="sm">
-        <Text variant="label" color={SemanticColor.TextSecondary}>
-          {step.section}
-          {step.section !== 'Review' && ` · ${index + 1} of ${STEPS.length - 1}`}
+  if (screen === 'done')
+    return (
+      <Centered
+        title="Thank you!"
+        body="Your answers went to the gabbai. You can close this page."
+      />
+    )
+
+  if (screen === 'hello')
+    return (
+      <Page>
+        <Text variant="pageHeader">{profile.name.en || profile.name.he}</Text>
+        <Text variant="bodySerifLarge">
+          Shalom Rav. Let’s make sure the shul’s zmanim and davening times are the way you want
+          them. It’s mostly tapping, about five minutes.
         </Text>
-        <ProgressBar progress={index / (STEPS.length - 1)} size="sm" />
-      </Stack>
-      <Stack gap="xs">
-        <Text variant="pageHeader">{stepTitle(step)}</Text>
-        {!!help && (
-          <Text variant="body" color={SemanticColor.TextSecondary}>
-            {help}
-          </Text>
-        )}
-      </Stack>
+        <Button title="Start" size="lg" onPress={() => setScreen('zmanim')} />
+      </Page>
+    )
 
-      {step.section === 'Zmanim' && (
+  if (zman)
+    return (
+      <Page key={zman.id}>
+        <Stack gap="xs">
+          <Text variant="pageHeader">{zman.title}</Text>
+          {!!zman.help && (
+            <Text variant="body" color={SemanticColor.TextSecondary}>
+              {zman.help}
+            </Text>
+          )}
+        </Stack>
         <ZmanChoices
-          question={step.zman}
+          question={zman}
           settings={schedule.settings}
           today={today}
-          value={answers.zmanim[step.id]}
-          onChange={(key) => update({ ...answers, zmanim: { ...answers.zmanim, [step.id]: key } })}
+          value={answers.zmanim[zman.id]}
+          onChange={(key) => {
+            update({ zmanim: { ...answers.zmanim, [zman.id]: key } })
+            setZman(null)
+          }}
         />
-      )}
-      {step.section === 'Minyanim' && (
-        <MinyanTimes
-          occasion={step.occasion}
-          value={answers.minyanim[step.occasion.id]}
-          onChange={(times) =>
-            update({ ...answers, minyanim: { ...answers.minyanim, [step.occasion.id]: times } })
-          }
-        />
-      )}
-      {step.section === 'Review' ? (
-        <Review
-          shulName={profile.name.en || profile.name.he || slug}
-          schedule={schedule}
-          today={today}
-          answers={answers}
-          onEdit={setIndex}
-        />
-      ) : (
-        <Field
-          label={step.section === 'More' ? 'Your answer' : 'Something else, or not sure?'}
-          value={answers.notes[step.id] ?? ''}
-          multiline
-          onChangeText={(text) =>
-            update({ ...answers, notes: { ...answers.notes, [step.id]: text } })
-          }
-        />
-      )}
+        <Button title="Back" variant="outline" onPress={() => setZman(null)} />
+      </Page>
+    )
 
-      <Stack direction="row" gap="md" wrap>
-        {index > 0 && <Button title="Back" variant="outline" onPress={() => setIndex(index - 1)} />}
-        {step.section !== 'Review' && (
-          <>
-            <Button title={answered ? 'Next' : 'Skip'} onPress={() => setIndex(index + 1)} />
-            <Button
-              title="See all answers"
-              variant="ghost"
-              onPress={() => setIndex(STEPS.length - 1)}
-            />
-          </>
-        )}
+  if (screen === 'zmanim')
+    return (
+      <Page key="zmanim">
+        <Stack gap="xs">
+          <Text variant="pageHeader">Our zmanim</Text>
+          <Text variant="body" color={SemanticColor.TextSecondary}>
+            This is what the shul goes by now. Tap anything that isn’t right.
+          </Text>
+        </Stack>
+        <ZmanimList
+          settings={schedule.settings}
+          today={today}
+          picked={answers.zmanim}
+          onOpen={setZman}
+        />
+        <Button
+          title="These are right"
+          size="lg"
+          onPress={() => {
+            update({ zmanimOk: true })
+            toMinyanim()
+          }}
+        />
+      </Page>
+    )
+
+  if (screen === 'minyanim')
+    return (
+      <Page key="minyanim">
+        <Stack gap="xs">
+          <Text variant="pageHeader">Our minyanim</Text>
+          <Text variant="body" color={SemanticColor.TextSecondary}>
+            This week, as the shul has it now. Is this how we daven?
+          </Text>
+        </Stack>
+        <ThisWeek schedule={schedule} today={today} />
+        <Button
+          title="Yes, that’s right"
+          size="lg"
+          onPress={() => {
+            update({ minyanimOk: true, minyanim: {} })
+            setScreen('more')
+          }}
+        />
+        <Button
+          title="No, let me set the times"
+          variant="outline"
+          size="lg"
+          onPress={() => {
+            update({ minyanimOk: false })
+            setScreen(0)
+          }}
+        />
+        <Button title="Back" variant="ghost" onPress={() => setScreen('zmanim')} />
+      </Page>
+    )
+
+  if (typeof screen === 'number') {
+    const occasion = OCCASIONS[screen]
+    const value = answers.minyanim[occasion.id]
+    const next = () => setScreen(screen + 1 < OCCASIONS.length ? screen + 1 : 'more')
+    const back = () => setScreen(screen ? screen - 1 : hasMinyanim ? 'minyanim' : 'zmanim')
+    return (
+      <Page key={occasion.id}>
+        <ProgressBar progress={screen / OCCASIONS.length} size="sm" />
+        <Stack gap="xs">
+          <Text variant="pageHeader">{occasion.title}</Text>
+          <Text variant="body" color={SemanticColor.TextSecondary}>
+            Tap every time there’s a minyan.
+          </Text>
+        </Stack>
+        <MinyanChips
+          occasion={occasion}
+          value={value}
+          onChange={(times) => update({ minyanim: { ...answers.minyanim, [occasion.id]: times } })}
+        />
+        <Button
+          title={value?.length ? 'Next' : occasion.empty}
+          size="lg"
+          onPress={() => {
+            update({ minyanim: { ...answers.minyanim, [occasion.id]: value ?? [] } })
+            next()
+          }}
+        />
+        <Stack direction="row" justify="spaceBetween">
+          <Button title="Back" variant="ghost" onPress={back} />
+          {!value?.length && <Button title="Not sure, skip" variant="ghost" onPress={next} />}
+        </Stack>
+      </Page>
+    )
+  }
+
+  const send = async () => {
+    setSending(true)
+    const status = await sendAnswers(slug, token, answers)
+    setSending(false)
+    if (status === 204) {
+      storage.set(store, null)
+      setScreen('done')
+    } else
+      setProblem(
+        status === 401
+          ? 'This link no longer works. Ask the gabbai for a new one; your answers are saved here.'
+          : 'That didn’t go through. Check your connection and try again.',
+      )
+  }
+  return (
+    <Page key="more">
+      <Stack gap="xs">
+        <Text variant="pageHeader">Anything else?</Text>
+        <Text variant="body" color={SemanticColor.TextSecondary}>
+          In your own words: early Shabbos, summer and winter changes, Yom Tov and fast days,
+          shiurim. You can leave it empty.
+        </Text>
       </Stack>
+      <Field
+        label="Your notes"
+        value={answers.note ?? ''}
+        multiline
+        onChangeText={(note) => update({ note })}
+      />
+      {!!problem && (
+        <Text variant="body" color={SemanticColor.TextDanger}>
+          {problem}
+        </Text>
+      )}
+      <Button title="Send to the gabbai" size="lg" loading={sending} onPress={send} />
+      <Button
+        title="Back"
+        variant="ghost"
+        onPress={() => setScreen(answers.minyanimOk ? 'minyanim' : OCCASIONS.length - 1)}
+      />
     </Page>
   )
+}
+
+/** The token from the link (after the `#`), kept so a reload or a return visit still works. */
+function useToken(slug: string) {
+  const [token] = useState(() => {
+    const key = `beitecha.rabbi.${slug}.link`
+    const fromLink = typeof window !== 'undefined' ? window.location.hash.slice(1) : ''
+    if (fromLink) storage.set(key, fromLink)
+    return fromLink || storage.get(key) || ''
+  })
+  return token
 }
 
 export function RabbiScreen({ slug }: { slug: string }) {
   const { feed, notFound, error } = useShulFeed(slug)
-  const [open, setOpen] = useState(false)
-  usePageTitle('Questions for the rav')
-  if (notFound) return <Centered title="No such shul" />
-  if (!feed) return <Centered loading={!error} title={error ? 'Couldn’t load' : undefined} />
-  const name = feed.profile.name.en || feed.profile.name.he || slug
+  const token = useToken(slug)
+  const [status, setStatus] = useState<number | null>(null)
+  useEffect(() => {
+    checkLink(slug, token).then(setStatus)
+  }, [slug, token])
+  usePageTitle('Zmanim and davening times')
+
+  if (notFound || status === 401)
+    return (
+      <Centered
+        title="This link doesn’t work"
+        body="It may be old. Ask the gabbai to send you a new one."
+      />
+    )
+  if (status === 0 || (!feed && error))
+    return <Centered title="Couldn’t load" body="Check your connection and open the link again." />
+  if (!feed || status === null) return <Centered loading />
   return (
     <ThemeRoot brandColor={feed.profile.brandColor}>
-      {open ? (
-        <Questionnaire slug={slug} feed={feed} />
-      ) : (
-        <KeyGate slug={slug} name={name} onOpen={() => setOpen(true)} />
-      )}
+      <Wizard slug={slug} token={token} feed={feed} />
     </ThemeRoot>
   )
 }

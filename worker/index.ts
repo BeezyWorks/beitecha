@@ -16,6 +16,7 @@ import {
   undoSince,
 } from './changes'
 import { handleMcp } from './mcp'
+import { checkRavLink, clearRavAnswers, putRavAnswers, ravLink } from './rav'
 import { PUBLIC_V1, handleV1, publicCors } from './v1'
 import {
   acceptInvite,
@@ -57,6 +58,10 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['POST', /^\/api\/shuls\/([^/]+)\/changes\/([^/]+)\/approve$/, (r, env, [slug, id]) => approveChange(r, env, slug, id)],
   ['POST', /^\/api\/shuls\/([^/]+)\/changes\/([^/]+)\/reject$/, (r, env, [slug, id]) => rejectChange(r, env, slug, id)],
   ['POST', /^\/api\/shuls\/([^/]+)\/changes\/([^/]+)\/undo$/, (r, env, [slug, id]) => undoOne(r, env, slug, id)],
+  ['POST', /^\/api\/shuls\/([^/]+)\/rav$/, (r, env, [slug]) => ravLink(r, env, slug)],
+  ['DELETE', /^\/api\/shuls\/([^/]+)\/rav$/, (r, env, [slug]) => clearRavAnswers(r, env, slug)],
+  ['GET', /^\/api\/shuls\/([^/]+)\/rav\/answers$/, (r, env, [slug]) => checkRavLink(r, env, slug)],
+  ['PUT', /^\/api\/shuls\/([^/]+)\/rav\/answers$/, (r, env, [slug]) => putRavAnswers(r, env, slug)],
   ['POST', /^\/api\/invites\/([^/]+)$/, (r, env, [token]) => acceptInvite(r, env, token)],
 ]
 
@@ -144,14 +149,8 @@ async function route(request: Request, env: Env): Promise<Response> {
     return devCors(request, env, siddurCors(request, url, response))
   }
   if (url.pathname.startsWith('/v1/')) {
-    // The public reads are open to any origin; the keyed routes (and writes) carry no CORS headers outside local dev.
-    if (!PUBLIC_V1.test(url.pathname)) {
-      const keyed =
-        request.method === 'OPTIONS' && env.DEV_AUTH === '1'
-          ? new Response(null, { status: 204 })
-          : await handleV1(request, env, url)
-      return devCors(request, env, keyed)
-    }
+    // The public reads are open to any origin; the keyed routes (and writes) carry no CORS headers at all.
+    if (!PUBLIC_V1.test(url.pathname)) return handleV1(request, env, url)
     if (request.method === 'OPTIONS') return publicCors(new Response(null, { status: 204 }))
     return publicCors((await rateLimited(request, env, url)) ?? (await handleV1(request, env, url)))
   }

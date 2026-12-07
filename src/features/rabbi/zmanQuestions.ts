@@ -269,8 +269,8 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     title: 'Selichos',
     help: '',
     options: [
-      { key: 'ashkenaz', label: 'Ashkenaz: from Motzei Shabbos before Rosh Hashanah' },
-      { key: 'sefard', label: 'Sefard: from Rosh Chodesh Elul' },
+      { key: 'ashkenaz', label: 'Ashkenaz' },
+      { key: 'sefard', label: 'Sephardi' },
       { key: 'none', label: 'No Selichos minyan' },
     ],
     apply: (s, key) =>

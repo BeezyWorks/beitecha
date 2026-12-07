@@ -7,14 +7,13 @@ import {
   type DateString,
   type Schedule,
   type ShulSettings,
-  type ZmanOffset,
 } from '@beitecha/engine'
 import React, { useState } from 'react'
 
 import { Field } from '@/components/Field'
 import { NumberField } from '@/components/NumberField'
 import { OffsetField } from '@/components/OffsetField'
-import { offsetKey, readOffset } from '@/lib/offset'
+import { offsetKey, readOffset, type ZmanOffset } from '@/lib/offset'
 import type { Answers } from './answers'
 import { parseTime, type MinyanTime, type Occasion } from './minyanim'
 import { chipLabel, presetsFor, sameTime } from './presets'
@@ -143,7 +142,7 @@ function OwnShitah({
       {question.own === 'minutes' ? (
         <NumberField label="Minutes before shkiah" value={minutes} onChange={setMinutes} />
       ) : (
-        <OffsetField value={offset} onChange={setOffset} />
+        <OffsetField value={offset} onChange={setOffset} mgaDay={!question.graOnly} />
       )}
       {time !== undefined && (
         <Text variant="body">

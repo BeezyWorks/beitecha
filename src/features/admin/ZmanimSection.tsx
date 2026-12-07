@@ -10,7 +10,6 @@ import React from 'react'
 
 import { Field } from '@/components/Field'
 import { NumberField } from '@/components/NumberField'
-import { OffsetField } from '@/components/OffsetField'
 import { Segments } from '@/components/Segments'
 import { Select } from '@/components/Select'
 import { CustomZmanimCard } from './CustomZmanimCard'
@@ -25,6 +24,11 @@ export function ZmanimSection() {
   const { location } = schedule.settings
   const zmanim = schedule.settings.zmanim ?? {}
   const hidden = zmanim.hidden ?? []
+  // A custom zman standing in for a built-in makes that zman's own field here mean nothing.
+  const replaced = (id: ZmanKey) => !!zmanim.custom?.some((c) => c.replaces === id)
+  const underCustom = (name: string) => (
+    <Text variant="body">{name}: set under Custom zmanim, below.</Text>
+  )
   const setSettings = (settings: ShulSettings) => setSchedule({ ...schedule, settings })
   const setLocation = (patch: Partial<ShulSettings['location']>) =>
     setSettings({ ...schedule.settings, location: { ...location, ...patch } })
@@ -34,8 +38,7 @@ export function ZmanimSection() {
   const fastEndsKey =
     FAST_ENDS_PRESETS.find((p) => JSON.stringify(p.value) === JSON.stringify(fastEnds))?.key ??
     'custom'
-  const havdalah = zmanim.havdalah ?? { angle: 8.5 }
-  const tzeis = zmanim.tzeis ?? { angle: zmanim.tzeisAngle ?? 8.5 }
+  const havdalahMode = zmanim.havdalah && 'minutes' in zmanim.havdalah ? 'minutes' : 'angle'
 
   return (
     <SectionPage
@@ -85,76 +88,97 @@ export function ZmanimSection() {
           value={zmanim.candleLightingMinutes ?? 18}
           onChange={(candleLightingMinutes) => setZmanim({ candleLightingMinutes })}
         />
-        {(
-          [
-            ['Alos hashachar (before netz)', zmanim.alos ?? { angle: 16.1 }, 'alos'],
-            ['Misheyakir (before netz)', zmanim.misheyakir ?? { angle: 11.5 }, 'misheyakir'],
-            ['Magen Avraham’s day (each end)', zmanim.mga ?? { minutes: 72 }, 'mga'],
-            ['Tzeis (after shkiah)', tzeis, 'tzeis'],
-            ['Motzei Shabbos / Havdalah (after shkiah)', havdalah, 'havdalah'],
-          ] as const
-        ).map(([label, value, key]) => (
-          <Stack key={key} gap="sm">
+        {replaced('tzeis') ? (
+          underCustom('Tzeis')
+        ) : (
+          <NumberField
+            label="Tzeis: degrees below the horizon"
+            value={zmanim.tzeisAngle ?? 8.5}
+            onChange={(tzeisAngle) => setZmanim({ tzeisAngle })}
+          />
+        )}
+        {replaced('havdalah') ? (
+          underCustom('Havdalah')
+        ) : (
+          <Stack gap="sm">
             <Text variant="label" color={SemanticColor.TextSecondary}>
-              {label}
+              Motzei Shabbos / Havdalah
             </Text>
-            <OffsetField
-              value={value}
-              onChange={(o) =>
-                setZmanim(
-                  key === 'tzeis' && 'angle' in o
-                    ? { tzeisAngle: o.angle, tzeis: undefined }
-                    : { [key]: o },
-                )
+            <Segments
+              options={[
+                { key: 'angle', label: 'Sun angle' },
+                { key: 'minutes', label: 'Fixed minutes after sunset' },
+              ]}
+              value={havdalahMode}
+              onChange={(k) =>
+                setZmanim({ havdalah: k === 'minutes' ? { minutes: 50 } : { angle: 8.5 } })
+              }
+            />
+            <NumberField
+              label={
+                havdalahMode === 'minutes' ? 'Minutes after sunset' : 'Degrees below the horizon'
+              }
+              value={
+                zmanim.havdalah
+                  ? 'minutes' in zmanim.havdalah
+                    ? zmanim.havdalah.minutes
+                    : zmanim.havdalah.angle
+                  : 8.5
+              }
+              onChange={(n) =>
+                n !== undefined &&
+                setZmanim({ havdalah: havdalahMode === 'minutes' ? { minutes: n } : { angle: n } })
               }
             />
           </Stack>
-        ))}
-        <Stack gap="sm">
-          <Text variant="label" color={SemanticColor.TextSecondary}>
-            Plag haminchah
-          </Text>
-          <Segments
-            options={[
-              { key: 'gra', label: 'GR"A' },
-              { key: 'mga', label: 'Magen Avraham' },
-            ]}
-            value={zmanim.plag ?? 'gra'}
-            onChange={(plag) => setZmanim({ plag })}
-          />
-        </Stack>
-        <Stack direction="row" align="center" gap="md">
-          <Stack grow width={0}>
-            <Text variant="body">Mincha gedolah at least 30 minutes after chatzos</Text>
+        )}
+        {replaced('fastEnds') ? (
+          underCustom('Fast ends')
+        ) : (
+          <Stack gap="sm">
+            <Text variant="label" color={SemanticColor.TextSecondary}>
+              Fast ends (siyum hatzom)
+            </Text>
+            <Select
+              accessibilityLabel="Fast ends"
+              value={fastEndsKey}
+              options={[
+                ...FAST_ENDS_PRESETS.map((p) => ({ value: p.key, label: p.label })),
+                { value: 'custom', label: 'Other…' },
+              ]}
+              onChange={(key) => {
+                const preset = FAST_ENDS_PRESETS.find((p) => p.key === key)
+                setZmanim({
+                  fastEnds: preset?.value ?? { angle: 'angle' in fastEnds ? fastEnds.angle : 6 },
+                })
+              }}
+            />
+            {fastEndsKey === 'custom' && (
+              <>
+                <Segments
+                  options={[
+                    { key: 'angle', label: 'Sun angle' },
+                    { key: 'minutes', label: 'Minutes after sunset' },
+                  ]}
+                  value={'minutes' in fastEnds ? 'minutes' : 'angle'}
+                  onChange={(k) =>
+                    setZmanim({ fastEnds: k === 'minutes' ? { minutes: 50 } : { angle: 6.45 } })
+                  }
+                />
+                <NumberField
+                  label={
+                    'minutes' in fastEnds ? 'Minutes after sunset' : 'Degrees below the horizon'
+                  }
+                  value={'minutes' in fastEnds ? fastEnds.minutes : fastEnds.angle}
+                  onChange={(n) =>
+                    n !== undefined &&
+                    setZmanim({ fastEnds: 'minutes' in fastEnds ? { minutes: n } : { angle: n } })
+                  }
+                />
+              </>
+            )}
           </Stack>
-          <ToggleSwitch
-            value={!!zmanim.minchaGedola30}
-            onValueChange={(minchaGedola30) => setZmanim({ minchaGedola30 })}
-            accessibilityLabel="Mincha gedolah at least 30 minutes after chatzos"
-          />
-        </Stack>
-        <Stack gap="sm">
-          <Text variant="label" color={SemanticColor.TextSecondary}>
-            Fast ends (siyum hatzom)
-          </Text>
-          <Select
-            accessibilityLabel="Fast ends"
-            value={fastEndsKey}
-            options={[
-              ...FAST_ENDS_PRESETS.map((p) => ({ value: p.key, label: p.label })),
-              { value: 'custom', label: 'Other…' },
-            ]}
-            onChange={(key) => {
-              const preset = FAST_ENDS_PRESETS.find((p) => p.key === key)
-              setZmanim({
-                fastEnds: preset?.value ?? { angle: 'angle' in fastEnds ? fastEnds.angle : 6 },
-              })
-            }}
-          />
-          {fastEndsKey === 'custom' && (
-            <OffsetField value={fastEnds} onChange={(o) => setZmanim({ fastEnds: o })} />
-          )}
-        </Stack>
+        )}
         <Stack direction="row" align="center" gap="md">
           <Stack grow width={0}>
             <Text variant="body">Use elevation</Text>
@@ -183,6 +207,16 @@ export function ZmanimSection() {
             />
           </Stack>
         )}
+        <Stack direction="row" align="center" gap="md">
+          <Stack grow width={0}>
+            <Text variant="body">Mincha gedolah at least 30 minutes after chatzos</Text>
+          </Stack>
+          <ToggleSwitch
+            value={!!zmanim.minchaGedola30}
+            onValueChange={(minchaGedola30) => setZmanim({ minchaGedola30 })}
+            accessibilityLabel="Mincha gedolah at least 30 minutes after chatzos"
+          />
+        </Stack>
         {/* A custom zman can see sunrise and sunset from the shul's height on its own. */}
         {(zmanim.useElevation || zmanim.custom?.some((c) => c.elevation)) && (
           <NumberField
@@ -195,20 +229,22 @@ export function ZmanimSection() {
           <Text variant="label" color={SemanticColor.TextSecondary}>
             Show these zmanim
           </Text>
-          {[...ZMAN_IDS, ...(zmanim.custom ?? []).map((c) => c.id)].map((id: ZmanKey) => (
-            <Stack key={id} direction="row" align="center" gap="md">
-              <Stack grow width={0}>
-                <Text variant="body">{zmanLabel(id, zmanim.custom)}</Text>
+          {[...ZMAN_IDS, ...(zmanim.custom ?? []).filter((c) => !c.replaces).map((c) => c.id)].map(
+            (id: ZmanKey) => (
+              <Stack key={id} direction="row" align="center" gap="md">
+                <Stack grow width={0}>
+                  <Text variant="body">{zmanLabel(id, zmanim.custom)}</Text>
+                </Stack>
+                <ToggleSwitch
+                  value={!hidden.includes(id)}
+                  onValueChange={(on) =>
+                    setZmanim({ hidden: on ? hidden.filter((h) => h !== id) : [...hidden, id] })
+                  }
+                  accessibilityLabel={`Show ${zmanLabel(id, zmanim.custom)}`}
+                />
               </Stack>
-              <ToggleSwitch
-                value={!hidden.includes(id)}
-                onValueChange={(on) =>
-                  setZmanim({ hidden: on ? hidden.filter((h) => h !== id) : [...hidden, id] })
-                }
-                accessibilityLabel={`Show ${zmanLabel(id, zmanim.custom)}`}
-              />
-            </Stack>
-          ))}
+            ),
+          )}
         </Stack>
         <Stack gap="sm">
           <Text variant="label" color={SemanticColor.TextSecondary}>

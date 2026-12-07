@@ -18,6 +18,8 @@ import {
   type SunPosition,
   todayIn,
   type ZmanRef,
+  ZMAN_IDS,
+  type ZmanId,
 } from '@beitecha/engine'
 import React, { useMemo, useState } from 'react'
 
@@ -106,7 +108,11 @@ export function CustomZmanimCard({
   const problem = customZmanProblem(candidate, withDraft)
   const save = () => {
     if (problem || editing === null) return
-    setCustom(editing === 'new' ? withDraft : custom.map((c, i) => (i === editing ? candidate : c)))
+    // Edited by hand, it is no longer the answer the rav gave.
+    const saved = { ...candidate, shitah: undefined }
+    setCustom(
+      editing === 'new' ? [...others, saved] : custom.map((c, i) => (i === editing ? saved : c)),
+    )
     setEditing(null)
   }
 
@@ -169,14 +175,15 @@ export function CustomZmanimCard({
           {custom.map((c, i) =>
             editing === i ? null : (
               <Stack key={c.id} {...line} gap="sm">
-                <Stack grow>
+                <Stack grow width={wide ? 0 : undefined}>
                   <Text variant="bodyStrong">
                     {c.name.he}
                     {c.name.en ? ` · ${c.name.en}` : ''}
                   </Text>
                   <Text variant="caption" color={SemanticColor.TextSecondary}>
                     {describeCustomZman(c, custom)}
-                    {c.deadline ? ', rounded down' : ''}
+                    {c.replaces ? `, in place of ${zmanLabel(c.replaces)}` : ''}
+                    {c.deadline && !c.replaces ? ', rounded down' : ''}
                     {usesHorizon(c) && c.elevation !== undefined
                       ? c.elevation
                         ? ', from the shul’s height'
@@ -242,6 +249,21 @@ export function CustomZmanimCard({
                   Id: {draft.id}
                 </Text>
               )}
+
+              <Stack gap="xs">
+                <Text variant="label" color={SemanticColor.TextSecondary}>
+                  Takes the place of
+                </Text>
+                <Select
+                  value={draft.replaces ?? ''}
+                  options={[
+                    { value: '', label: 'Nothing: it’s listed on its own' },
+                    ...ZMAN_IDS.map((z) => ({ value: z, label: zmanLabel(z) })),
+                  ]}
+                  onChange={(z) => setDraft({ ...draft, replaces: (z || undefined) as ZmanId })}
+                  accessibilityLabel="Takes the place of"
+                />
+              </Stack>
 
               <Stack gap="xs">
                 <Text variant="label" color={SemanticColor.TextSecondary}>

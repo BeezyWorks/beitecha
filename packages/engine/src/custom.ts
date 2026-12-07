@@ -54,6 +54,9 @@ export function customZmanProblem(c: CustomZman, all: CustomZman[]): string | un
   if (!/^[a-zA-Z][a-zA-Z0-9]*$/.test(c.id)) return `The id "${c.id}" needs to be a letter, then letters and digits`
   if (BUILT_IN.has(c.id)) return `"${c.id}" is a built-in zman's id`
   if (all.filter((x) => x.id === c.id).length > 1) return `Two zmanim share the id "${c.id}"`
+  if (c.replaces && !BUILT_IN.has(c.replaces)) return `"${c.id}" takes the place of "${c.replaces}", which isn't a built-in zman`
+  if (c.replaces && all.filter((x) => x.replaces === c.replaces).length > 1)
+    return `Two zmanim take the place of "${c.replaces}"`
   if (!c.name.he?.trim()) return `"${c.id}" needs a Hebrew name`
   if (c.minutes !== undefined && !Number.isFinite(c.minutes)) return `"${c.id}" has minutes that aren't a number`
   const sunProblem = (p: SunPosition) =>

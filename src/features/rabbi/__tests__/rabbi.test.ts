@@ -29,6 +29,65 @@ describe('zman questions', () => {
     expect(readAnswers({ zmanim: own }).zmanim).toEqual(own)
   })
 
+  const timesOn = (answers: Record<string, string>, date = '2026-12-21') =>
+    new Calendar({
+      settings: applyZmanAnswers(settings, answers),
+      events: [],
+      exceptions: [],
+      notices: [],
+    }).zmanimOn(date)
+
+  it('counts a zmani minute by the day it names', () => {
+    const plain = timesOn({})
+    // Alos to tzeis 90 fixed minutes each way: a zmani minute of that day is 1/720 of it.
+    const day = plain.sunset! - plain.sunrise! + 180
+    const t = timesOn({ mga: 'm90', havdalah: 'y72', tzeis: 'z72' })
+    expect(Math.abs(t.havdalah! - plain.sunset! - day / 10)).toBeLessThanOrEqual(2)
+    expect(t.havdalah!).toBeGreaterThan(t.tzeis!)
+    expect(t.sofZmanShmaMga!).toBeLessThan(plain.sofZmanShmaMga!)
+    expect(t.sofZmanShma).toBe(plain.sofZmanShma)
+  })
+
+  it('moves the M"A day, and what counts by it, with our alos', () => {
+    const at = (alos: string) => timesOn({ alos, mga: 'alos', plag: 'mga', havdalah: 'y72' })
+    const [early, late] = [at('m90'), at('m72')]
+    expect(early.sofZmanShmaMga!).toBeLessThan(late.sofZmanShmaMga!)
+    expect(early.plag!).toBeGreaterThan(late.plag!)
+    expect(early.havdalah!).toBeGreaterThan(late.havdalah!)
+  })
+
+  it('gives the same M"A times by a zmaniyos alos as by the hebcal-checked day', () => {
+    const plain = timesOn({})
+    const t = timesOn({ mga: 'z72' })
+    const hour = (plain.sunset! - plain.sunrise!) * 0.1
+    const shma = plain.sunrise! - hour + ((plain.sunset! - plain.sunrise! + 2 * hour) * 3) / 12
+    expect(Math.abs(t.sofZmanShmaMga! - shma)).toBeLessThanOrEqual(2)
+  })
+
+  it('leaves no entries behind when he goes back', () => {
+    const there = applyZmanAnswers(settings, { mga: 'a16.1', plag: 'mga', rt: 'y72' })
+    const back = applyZmanAnswers(there, { mga: 'm72', plag: 'gra', rt: 'none' })
+    expect(back.zmanim?.custom).toBeUndefined()
+    expect(back.zmanim?.hidden).toEqual([])
+  })
+
+  it('makes only entries the engine accepts', () => {
+    for (const mga of ['alos', 'm90', 'z90', 'a19.8']) {
+      const applied = applyZmanAnswers(settings, {
+        alos: 'z90',
+        misheyakir: 'y50',
+        mga,
+        plag: 'mga',
+        tzeis: 'y13.5',
+        havdalah: 'z72',
+        fasts: 'y20',
+        rt: 'y72',
+      })
+      const schedule = { settings: applied, events: [], exceptions: [], notices: [] }
+      expect(validate(schedule, '2026-12-06')).toEqual([])
+    }
+  })
+
   it('changes nothing when unanswered', () => {
     expect(applyZmanAnswers(settings, {})).toBe(settings)
   })

@@ -32,36 +32,20 @@ export interface ShulLocation {
   israel: boolean
 }
 
-/**
- * How far a halachic point is from netz (a morning one) or shkiah (an evening one): the sun's angle below the horizon,
- * fixed clock minutes, or minutes zmaniyos (1/720 of netz to shkiah).
- */
-export type ZmanOffset = { angle: number } | { minutes: number } | { zmaniyos: number }
-
 export interface ZmanimSettings {
   /** Minutes before sunset. Default 18. */
   candleLightingMinutes?: number
   /** Sun angle below the horizon for tzeis. Default 8.5. */
   tzeisAngle?: number
-  /** Alos hashachar. Default 16.1°. */
-  alos?: ZmanOffset
-  /** Default 11.5°. */
-  misheyakir?: ZmanOffset
-  /** Tzeis, when it isn't `tzeisAngle`. */
-  tzeis?: ZmanOffset
-  /** The Magen Avraham's day, the same distance before netz and after shkiah. Default 72 fixed minutes. */
-  mga?: ZmanOffset
-  /** Plag hamincha by the Gra's day (default) or the Magen Avraham's. */
-  plag?: 'gra' | 'mga'
-  /** Mincha gedola is never less than 30 clock minutes after chatzos. */
-  minchaGedola30?: boolean
-  /** Motzei Shabbos/Yom Tov, after sunset. Default 8.5°. */
-  havdalah?: ZmanOffset
-  /** When a public fast ends (siyum hatzom), after sunset. Default 6.45°, as in the Siddur. */
-  fastEnds?: ZmanOffset
+  /** Motzei Shabbos/Yom Tov: a sun angle, or fixed minutes after sunset. Default 8.5°. */
+  havdalah?: { angle: number } | { minutes: number }
+  /** When a public fast ends (siyum hatzom): a sun angle, or fixed minutes after sunset. Default 6.45°, as in the Siddur. */
+  fastEnds?: { angle: number } | { minutes: number }
   useElevation?: boolean
   /** With `useElevation`: shaos zmaniyos (sof zman, chatzos, mincha) are still figured at sea level. */
   hoursAtSeaLevel?: boolean
+  /** Mincha gedola is never less than 30 clock minutes after chatzos. */
+  minchaGedola30?: boolean
   /** Zmanim the shul doesn't show on the display, public page or ICS (built-in or custom). Rules can still use them. */
   hidden?: ZmanKey[]
   /** The shul's own zmanim, beside the built-in ones. */
@@ -91,6 +75,13 @@ export interface CustomZman {
   minutes?: number
   /** Count `minutes` as zmani minutes of the day from `start` (sunrise or an alos) to `end` (sunset or a tzeis). */
   zmani?: { start: 'sunrise' | ZmanRef; end: 'sunset' | ZmanRef }
+  /**
+   * A built-in zman this one takes the place of: that zman is this time everywhere (rules too), rounded as that zman
+   * is, and this entry isn't listed beside it.
+   */
+  replaces?: ZmanId
+  /** The answer that made this entry in "Ask the rav", so it reads back; an edit by hand drops it. */
+  shitah?: string
   /** A time to act by (a sof zman): rounds down. Otherwise it rounds up, like alos or tzeis. */
   deadline?: boolean
   /**

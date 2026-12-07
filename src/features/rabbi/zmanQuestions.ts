@@ -3,16 +3,15 @@ import {
   FAST_ENDS_PRESETS,
   addDays,
   weekdayOf,
-  type CustomZman,
   type DateString,
   type Schedule,
   type ShulSettings,
   type ZmanKey,
-  type ZmanOffset,
   type ZmanimSettings,
 } from '@beitecha/engine'
 
 import { offsetKey, offsetLabel, readOffset } from '@/lib/offset'
+import { readShitos, writeShitos, type Shitos } from './shitos'
 
 /** The shitos the rav chooses between. An answer is a short key; a shitah of his own is one too (`a16.9`, `z90`). */
 
@@ -34,6 +33,8 @@ export interface ZmanQuestion {
   options: ZmanOption[]
   /** He may give his own: a distance from netz or shkiah, or a number of minutes. */
   own?: 'before netz' | 'after shkiah' | 'day' | 'minutes'
+  /** A zmani minute here can only be the GR"A's (these define the other day, or start it). */
+  graOnly?: true
   /** The shul with this answer; undefined if the answer can't be read. */
   apply: (s: ShulSettings, key: string) => ShulSettings | undefined
   /** What the shul keeps now. */
@@ -56,17 +57,24 @@ const show = (s: ShulSettings, ids: ZmanKey[], shown: ZmanKey[]) =>
 
 type Side = 'before netz' | 'after shkiah' | ''
 
-const offsets = (side: Side, keys: string[], details: Record<string, string> = {}) =>
+const offsets = (side: Side, keys: string[], details: Record<string, string> = {}, days = false) =>
   keys.map((key) => ({
     key,
-    label: offsetLabel(readOffset(key)!, side),
+    label: offsetLabel(readOffset(key)!, side, days),
     detail: details[key],
   }))
 
-const choose = (s: ShulSettings, key: string, set: (o: ZmanOffset) => Partial<ZmanimSettings>) => {
-  const o = readOffset(key)
-  return o && zmanim(s, set(o))
-}
+type Name = keyof Shitos
+
+/** An answer that is a distance from netz or shkiah. `mgaDay`: it may be in the M"A's zmani minutes. */
+const shitah = (name: Name, mgaDay = true) => ({
+  apply: (s: ShulSettings, key: string) => {
+    const o = readOffset(key)
+    if (!o || (!mgaDay && 'zmaniyos' in o && o.mga)) return undefined
+    return writeShitos(s, { ...readShitos(s), [name]: key })
+  },
+  current: (s: ShulSettings) => readShitos(s)[name],
+})
 
 const pick = (options: ZmanOption[], key: string) => options.some((o) => o.key === key)
 
@@ -74,25 +82,6 @@ const candles = [18, 20, 22, 30, 40].map((m) => ({
   key: String(m),
   label: `${m} minutes before shkiah`,
 }))
-
-const RT_NAME = { en: 'Rabbeinu Tam', he: 'רבנו תם' }
-
-const rabbeinuTam = (o: ZmanOffset): CustomZman => ({
-  id: 'rt',
-  name: RT_NAME,
-  ...('angle' in o
-    ? { from: { degrees: o.angle, at: 'evening' } }
-    : 'minutes' in o
-      ? { from: 'sunset', minutes: o.minutes }
-      : { from: 'sunset', minutes: o.zmaniyos, zmani: { start: 'sunrise', end: 'sunset' } }),
-})
-
-function currentRabbeinuTam(s: ShulSettings) {
-  const c = s.zmanim?.custom?.find((x) => x.id === 'rt')
-  if (!c) return 'none'
-  if (typeof c.from === 'object' && 'degrees' in c.from) return `a${c.from.degrees}`
-  return `${c.zmani ? 'z' : 'm'}${c.minutes}`
-}
 
 export const ZMAN_QUESTIONS: ZmanQuestion[] = [
   {
@@ -111,7 +100,10 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     ],
     apply: (s, key) =>
       ['sea', 'netz', 'all'].includes(key)
-        ? zmanim(s, { useElevation: key !== 'sea', hoursAtSeaLevel: key === 'netz' })
+        ? writeShitos(
+            zmanim(s, { useElevation: key !== 'sea', hoursAtSeaLevel: key === 'netz' }),
+            readShitos(s),
+          )
         : undefined,
     current: (s) => (!s.zmanim?.useElevation ? 'sea' : s.zmanim.hoursAtSeaLevel ? 'netz' : 'all'),
   },
@@ -121,9 +113,9 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     help: '',
     example: 'alos',
     own: 'before netz',
+    graOnly: true,
     options: offsets('before netz', ['a16.1', 'a19.8', 'm72', 'z72', 'm90', 'z90']),
-    apply: (s, key) => choose(s, key, (alos) => ({ alos })),
-    current: (s) => offsetKey(s.zmanim?.alos ?? { angle: 16.1 }),
+    ...shitah('alos', false),
   },
   {
     id: 'misheyakir',
@@ -132,8 +124,7 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     example: 'misheyakir',
     own: 'before netz',
     options: offsets('before netz', ['a11.5', 'a11', 'a10.2', 'm60', 'm52']),
-    apply: (s, key) => choose(s, key, (misheyakir) => ({ misheyakir })),
-    current: (s) => offsetKey(s.zmanim?.misheyakir ?? { angle: 11.5 }),
+    ...shitah('misheyakir'),
   },
   {
     id: 'shema',
@@ -160,12 +151,19 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
   {
     id: 'mga',
     title: 'The Magen Avraham’s day',
-    help: 'The same before netz and after shkiah.',
+    help: 'From alos to tzeis, the same before netz and after shkiah. Its zmani minutes are 1/720 of this.',
     example: 'sofZmanShmaMga',
     own: 'day',
-    options: offsets('', ['m72', 'z72', 'm90', 'z90', 'a16.1', 'a19.8']),
-    apply: (s, key) => choose(s, key, (mga) => ({ mga })),
-    current: (s) => offsetKey(s.zmanim?.mga ?? { minutes: 72 }),
+    graOnly: true,
+    options: [
+      { key: 'alos', label: 'From our alos', detail: 'Moves when alos does' },
+      ...offsets('', ['m72', 'z72', 'm90', 'z90', 'a16.1', 'a19.8']),
+    ],
+    apply: (s, key) =>
+      key === 'alos'
+        ? writeShitos(s, { ...readShitos(s), mga: key })
+        : shitah('mga', false).apply(s, key),
+    current: (s) => readShitos(s).mga,
   },
   {
     id: 'minchaGedola',
@@ -189,8 +187,9 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
       { key: 'gra', label: 'GR"A: the day from netz to shkiah' },
       { key: 'mga', label: 'M"A: by the Magen Avraham’s day above' },
     ],
-    apply: (s, key) => (key === 'gra' || key === 'mga' ? zmanim(s, { plag: key }) : undefined),
-    current: (s) => s.zmanim?.plag ?? 'gra',
+    apply: (s, key) =>
+      key === 'gra' || key === 'mga' ? writeShitos(s, { ...readShitos(s), plag: key }) : undefined,
+    current: (s) => readShitos(s).plag,
   },
   {
     id: 'candles',
@@ -210,12 +209,13 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     help: 'For Maariv and Krias Shema.',
     example: 'tzeis',
     own: 'after shkiah',
-    options: offsets('after shkiah', ['a8.5', 'a7.083', 'a5.95', 'm13.5', 'z13.5', 'm18', 'm72']),
-    apply: (s, key) =>
-      choose(s, key, (o) =>
-        'angle' in o ? { tzeisAngle: o.angle, tzeis: undefined } : { tzeis: o },
-      ),
-    current: (s) => offsetKey(s.zmanim?.tzeis ?? { angle: s.zmanim?.tzeisAngle ?? 8.5 }),
+    options: offsets(
+      'after shkiah',
+      ['a8.5', 'a7.083', 'a5.95', 'm13.5', 'z13.5', 'y13.5', 'm18', 'm72'],
+      {},
+      true,
+    ),
+    ...shitah('tzeis'),
   },
   {
     id: 'fasts',
@@ -228,8 +228,7 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
       FAST_ENDS_PRESETS.map((p) => offsetKey(p.value)),
       { 'a7.12': 'Rav Moshe', m72: 'Rabbeinu Tam' },
     ),
-    apply: (s, key) => choose(s, key, (fastEnds) => ({ fastEnds })),
-    current: (s) => offsetKey(s.zmanim?.fastEnds ?? { angle: 6.45 }),
+    ...shitah('fasts'),
   },
   {
     id: 'havdalah',
@@ -238,12 +237,13 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     exampleDay: 'shabbos',
     example: 'havdalah',
     own: 'after shkiah',
-    options: offsets('after shkiah', ['a8.5', 'm42', 'm50', 'm60', 'm72', 'z72'], {
-      m72: 'Rabbeinu Tam',
-      z72: 'Rabbeinu Tam',
-    }),
-    apply: (s, key) => choose(s, key, (havdalah) => ({ havdalah })),
-    current: (s) => offsetKey(s.zmanim?.havdalah ?? { angle: 8.5 }),
+    options: offsets(
+      'after shkiah',
+      ['a8.5', 'm42', 'm50', 'm60', 'm72', 'z72', 'y72'],
+      { m72: 'Rabbeinu Tam', z72: 'Rabbeinu Tam', y72: 'Rabbeinu Tam' },
+      true,
+    ),
+    ...shitah('havdalah'),
   },
   {
     id: 'rt',
@@ -254,15 +254,11 @@ export const ZMAN_QUESTIONS: ZmanQuestion[] = [
     own: 'after shkiah',
     options: [
       { key: 'none', label: 'We don’t list it' },
-      ...offsets('after shkiah', ['m72', 'z72', 'm90', 'z90', 'a16.1']),
+      ...offsets('after shkiah', ['m72', 'z72', 'y72', 'm90', 'z90', 'a16.1'], {}, true),
     ],
-    apply: (s, key) => {
-      const o = readOffset(key)
-      if (!o && key !== 'none') return undefined
-      const others = (s.zmanim?.custom ?? []).filter((c) => c.id !== 'rt')
-      return zmanim(s, { custom: o ? [...others, rabbeinuTam(o)] : others })
-    },
-    current: currentRabbeinuTam,
+    apply: (s, key) =>
+      key === 'none' ? writeShitos(s, { ...readShitos(s), rt: key }) : shitah('rt').apply(s, key),
+    current: (s) => readShitos(s).rt,
   },
   {
     id: 'selichos',
@@ -291,7 +287,7 @@ export function answerLabel(q: ZmanQuestion, key: string | undefined) {
   if (option) return option.label
   if (q.own === 'minutes') return `${key} minutes before shkiah`
   const o = readOffset(key)
-  return o ? offsetLabel(o, q.own === 'day' ? '' : q.own) : key
+  return o ? offsetLabel(o, q.own === 'day' ? '' : q.own, !q.graOnly) : key
 }
 
 /** The shul's settings with the chosen answers on top; an unanswered question changes nothing. */

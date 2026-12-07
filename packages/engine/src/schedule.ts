@@ -432,7 +432,7 @@ export class Calendar {
 
   /** The names of the custom zmanim shown on a day. */
   private zmanNames(zmanim: ZmanTimes): DaySchedule['zmanNames'] {
-    const shown = (this.schedule.settings.zmanim?.custom ?? []).filter((c) => zmanim[c.id] !== undefined)
+    const shown = (this.schedule.settings.zmanim?.custom ?? []).filter((c) => !c.replaces && zmanim[c.id] !== undefined)
     return shown.length ? Object.fromEntries(shown.map((c) => [c.id, customZmanName(c)])) : undefined
   }
 

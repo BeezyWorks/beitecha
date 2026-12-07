@@ -24,7 +24,6 @@ import {
   type ShulSettings,
   type Weekday,
   type ZmanId,
-  type ZmanOffset,
   type ZmanTimes,
 } from './types'
 
@@ -183,49 +182,41 @@ const ROUND_UP: ReadonlySet<ZmanId> = new Set([
   'fastEnds',
 ])
 
-/** The day's sun for a shul: its zmanim, the ones shaos zmaniyos are figured by, and its shitos over them. */
+/** The day's sun for a shul: its own zmanim, and the ones shaos zmaniyos are figured by. */
 function sunFor(date: DateString, settings: ShulSettings) {
   const { latitude, longitude, elevation, timeZone, israel } = settings.location
-  const opts = settings.zmanim ?? {}
   const loc = new Location(latitude, longitude, israel, timeZone, undefined, undefined, undefined, elevation ?? 0)
   const hdate = new HDate(hostDate(date))
-  const useElevation = opts.useElevation ?? false
+  const useElevation = settings.zmanim?.useElevation ?? false
   const z = new Zmanim(loc, hdate, useElevation)
-  const hours = useElevation && opts.hoursAtSeaLevel ? new Zmanim(loc, hdate, false) : z
-
-  /** The instant `offset` before netz (`morning`) or after shkiah. */
-  const point = (offset: ZmanOffset, morning: boolean, day = z): number => {
-    if ('angle' in offset) return (morning ? day.timeAtAngle(offset.angle, true) : day.tzeit(offset.angle)).getTime()
-    const netz = day.sunrise().getTime()
-    const shkiah = day.sunset().getTime()
-    const by = 'minutes' in offset ? offset.minutes * 60_000 : (offset.zmaniyos * (shkiah - netz)) / 720
-    return morning ? netz - by : shkiah + by
+  const other = new Zmanim(loc, hdate, !useElevation)
+  const hours = useElevation && settings.zmanim?.hoursAtSeaLevel ? other : z
+  const custom = settings.zmanim?.custom ?? []
+  const instants = customInstants((e) => (e === useElevation ? z : other), custom, useElevation)
+  /** The instant of the custom zman standing in for a built-in, if one does (NaN where the sun never gets there). */
+  const replaced = (id: ZmanId) => {
+    const c = custom.find((x) => x.replaces === id)
+    return c && instants.get(c.id)!
   }
-  /** `n` shaos zmaniyos into the Magen Avraham's day. */
-  const mgaHour = (n: number) => {
-    const offset = opts.mga ?? { minutes: 72 }
-    const start = point(offset, true, hours)
-    return start + ((point(offset, false, hours) - start) * n) / 12
-  }
-  return { loc, hdate, z, hours, useElevation, point, mgaHour }
+  return { z, hours, custom, instants, replaced }
 }
 
 export function zmanimFor(date: DateString, settings: ShulSettings): ZmanTimes {
   const { timeZone } = settings.location
   const opts = settings.zmanim ?? {}
-  const { loc, hdate, z, hours, useElevation, point, mgaHour } = sunFor(date, settings)
-  const tzeis = opts.tzeis ?? { angle: opts.tzeisAngle ?? 8.5 }
+  const { z, hours, custom, instants, replaced } = sunFor(date, settings)
+  const tzeisAngle = opts.tzeisAngle ?? 8.5
   const havdalah = opts.havdalah ?? { angle: 8.5 }
   const fastEnds = opts.fastEnds ?? { angle: 6.45 }
   const candleMinutes = opts.candleLightingMinutes ?? 18
 
   const raw: Record<ZmanId, () => Date> = {
-    alos: () => (opts.alos ? new Date(point(opts.alos, true)) : z.alotHaShachar()),
-    misheyakir: () => (opts.misheyakir ? new Date(point(opts.misheyakir, true)) : z.misheyakir()),
+    alos: () => z.alotHaShachar(),
+    misheyakir: () => z.misheyakir(),
     sunrise: () => z.sunrise(),
-    sofZmanShmaMga: () => (opts.mga ? new Date(mgaHour(3)) : hours.sofZmanShmaMGA()),
+    sofZmanShmaMga: () => hours.sofZmanShmaMGA(),
     sofZmanShma: () => hours.sofZmanShma(),
-    sofZmanTefilaMga: () => (opts.mga ? new Date(mgaHour(4)) : hours.sofZmanTfillaMGA()),
+    sofZmanTefilaMga: () => hours.sofZmanTfillaMGA(),
     sofZmanTefila: () => hours.sofZmanTfilla(),
     chatzos: () => hours.chatzot(),
     minchaGedola: () =>
@@ -233,12 +224,16 @@ export function zmanimFor(date: DateString, settings: ShulSettings): ZmanTimes {
         ? new Date(Math.max(hours.minchaGedola().getTime(), hours.chatzot().getTime() + 30 * 60_000))
         : hours.minchaGedola(),
     minchaKetana: () => hours.minchaKetana(),
-    plag: () => (opts.plag === 'mga' ? new Date(mgaHour(10.75)) : hours.plagHaMincha()),
+    plag: () => hours.plagHaMincha(),
     candleLighting: () => new Date(z.sunset().getTime() - candleMinutes * 60_000),
     sunset: () => z.sunset(),
-    tzeis: () => new Date(point(tzeis, false)),
-    havdalah: () => new Date(point(havdalah, false)),
-    fastEnds: () => new Date(point(fastEnds, false)),
+    tzeis: () => z.tzeit(tzeisAngle),
+    havdalah: () =>
+      'minutes' in havdalah
+        ? new Date(z.sunset().getTime() + havdalah.minutes * 60_000)
+        : z.tzeit(havdalah.angle),
+    fastEnds: () =>
+      'minutes' in fastEnds ? new Date(z.sunset().getTime() + fastEnds.minutes * 60_000) : z.tzeit(fastEnds.angle),
   }
 
   const out: ZmanTimes = {}
@@ -248,33 +243,35 @@ export function zmanimFor(date: DateString, settings: ShulSettings): ZmanTimes {
     const exact = minutesInZone(new Date(instant), date, timeZone)
     out[id] = up ? Math.ceil(exact - 1e-9) : Math.floor(exact)
   }
-  for (const id of Object.keys(raw) as ZmanId[]) put(id, raw[id]().getTime(), ROUND_UP.has(id))
-  const custom = opts.custom ?? []
-  // A custom zman may see sunrise and sunset from the other height than the shul's built-ins.
-  const other = custom.length ? new Zmanim(loc, hdate, !useElevation) : z
-  const instants = customInstants((elevation) => (elevation === useElevation ? z : other), custom, useElevation)
-  for (const c of custom) put(c.id, instants.get(c.id)!, !c.deadline)
+  for (const id of Object.keys(raw) as ZmanId[]) put(id, replaced(id) ?? raw[id]().getTime(), ROUND_UP.has(id))
+  for (const c of custom) put(c.id, instants.get(c.id)!, c.replaces ? ROUND_UP.has(c.replaces) : !c.deadline)
   return out
 }
 
 /**
- * The last times to eat and to burn chametz on Erev Pesach, by the Magen Avraham (`zmanim.mga`, 72 minutes unless set) and the Gra (sunrise to sunset): four and five *shaos zmaniyos* into the day. Both round down.
+ * The last times to eat and to burn chametz on Erev Pesach, by the Magen Avraham (the day from alos to tzeis, 72
+ * minutes each) and the Gra (sunrise to sunset): four and five *shaos zmaniyos* into the day. Both round down.
  */
 export function chametzZmanim(date: DateString, settings: ShulSettings) {
   const { timeZone } = settings.location
-  const mga = settings.zmanim?.mga
-  const { hours, point, mgaHour } = sunFor(date, settings)
-  const alos = mga ? point(mga, true, hours) : hours.alotHaShachar72().getTime()
-  const eatMga = mga ? mgaHour(4) : hours.sofZmanTfillaMGA().getTime()
+  const { hours, replaced } = sunFor(date, settings)
+  const shmaMga = replaced('sofZmanShmaMga')
+  const tefilaMga = replaced('sofZmanTefilaMga')
+  const eatMga = tefilaMga ?? hours.sofZmanTfillaMGA().getTime()
   const eatGra = hours.sofZmanTfilla().getTime()
   const sunrise = hours.sunrise().getTime()
+  // The fifth hour is one shaah (sof zman tefila less sof zman Shema) after the fourth.
+  const burnMga =
+    shmaMga !== undefined && tefilaMga !== undefined
+      ? 2 * tefilaMga - shmaMga
+      : hours.alotHaShachar72().getTime() + ((eatMga - hours.alotHaShachar72().getTime()) * 5) / 4
   const down = (instant: number) =>
     Number.isNaN(instant) ? undefined : Math.floor(minutesInZone(new Date(instant), date, timeZone))
   return {
     eatMga: down(eatMga),
     eatGra: down(eatGra),
     // A fifth hour is the fourth plus a quarter more of the day's first four.
-    burnMga: down(alos + ((eatMga - alos) * 5) / 4),
+    burnMga: down(burnMga),
     burnGra: down(sunrise + ((eatGra - sunrise) * 5) / 4),
   }
 }

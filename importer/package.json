@@ -7,17 +7,23 @@
   "scripts": {
     "dry-run": "tsx src/cli.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "deploy:pi": "./deploy.sh"
   },
   "dependencies": {
     "@beitecha/engine": "workspace:*",
-    "unpdf": "^1.0.0"
+    "unpdf": "^1.0.0",
+    "imapflow": "^1.0.0",
+    "nodemailer": "^7.0.0",
+    "postal-mime": "^2.4.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "esbuild": "^0.25.0",
+    "@types/nodemailer": "^7.0.0"
   },
   "exports": {
     ".": "./src/index.ts"

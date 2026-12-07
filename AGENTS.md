@@ -145,8 +145,9 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).
 
 - **Bulletin importer (`importer/`).** The owner's private tool for one shul, not a product feature: reads its PDF
-  bulletin by position and headings (no AI). So far a dry run. Real bulletins hold people's names, so they stay out of
-  the repo.
+  bulletin by position and headings (no AI). A container on the owner's Pi watches Gmail and publishes
+  sponsorships and announcements through `/v1` (see its README). Real bulletins hold people's names, so they stay out
+  of the repo.
 
 ## Conventions
 

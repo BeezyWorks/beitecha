@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest'
+
+import { addDays, applyOperation, todayIn, type Operation, type Schedule } from '@beitecha/engine'
+
+import { bulletinsIn } from '../src/email'
+import type { Bulletin } from '../src/parse'
+import { publish, Refused, report, type Api, type Memory } from '../src/publish'
+
+const TZ = 'America/Chicago'
+const today = todayIn(TZ)
+const shabbos = addDays(today, (6 - new Date(`${today}T00:00:00Z`).getUTCDay() + 7) % 7)
+
+const bulletin = (news: string, sponsor = 'Sponsored by the Alephs.'): Bulletin => ({
+  from: shabbos,
+  to: addDays(shabbos, 6),
+  shabbos,
+  announcementSponsors: ['The Beises upon a new home.'],
+  sponsorships: [{ label: 'Main Kiddush', text: sponsor }],
+  times: [],
+  yahrzeits: [{ day: 1, month: 10, name: 'Not Imported' }],
+  cholim: ['לא מיובא'],
+  news: [
+    { section: 'shul', title: 'Book Club', text: news },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      section: 'shul' as const,
+      title: `Item ${i}`,
+      text: `Something quite different number${i} happens${i} here${i}.`,
+    })),
+  ],
+  warnings: [],
+})
+
+/** Beitecha, as far as the importer sees it: the engine's own operations over one schedule. */
+function fake() {
+  let schedule: Schedule = {
+    settings: { location: { latitude: 38.66, longitude: -90.33, timeZone: TZ }, zmanim: {} },
+    events: [
+      {
+        id: 'kiddush',
+        name: { en: 'Kiddush' },
+        kind: 'other',
+        rules: [{ when: { tag: 'shabbos' }, time: { clock: '11:00' } }],
+      },
+    ],
+    exceptions: [],
+    notices: [],
+  } as unknown as Schedule
+  const api: Api = {
+    schedule: async () => schedule,
+    write: async (op: Operation) => {
+      const result = applyOperation(schedule, op, { today, connectionId: 'key-1' })
+      if ('error' in result) throw new Refused(result.error.message)
+      schedule = result.schedule
+      return { status: 'applied', after: result.after }
+    },
+  }
+  return { api, now: () => schedule }
+}
+
+const memory = (): Memory => ({ written: {} })
+
+describe('publishing a bulletin', () => {
+  it('puts up sponsorships and every announcement, and nothing else', async () => {
+    const { api, now } = fake()
+    const out = await publish(api, bulletin('Meets Sunday.'), memory())
+    expect(out.skipped).toEqual([])
+    expect(out.added).toHaveLength(15)
+    expect(now().notices).toHaveLength(15)
+    expect(now().yahrzeits ?? []).toEqual([])
+    expect(now().cholim ?? []).toEqual([])
+  })
+
+  it('does nothing the second time, and updates its own when the wording changes', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    await publish(api, bulletin('Meets Sunday.'), kept)
+    expect(kept.connectionId).toBe('key-1')
+    const again = await publish(api, bulletin('Meets Sunday.'), kept)
+    expect([again.added, again.updated, again.skipped]).toEqual([[], [], []])
+    const changed = await publish(
+      api,
+      bulletin('Meets Monday instead.', 'Sponsored by the Gimmels.'),
+      kept,
+    )
+    expect(changed.updated).toHaveLength(2)
+    expect(changed.added).toEqual([])
+    expect(now().notices).toHaveLength(15)
+    expect(JSON.stringify(now().notices)).toContain('Meets Monday instead.')
+    expect(JSON.stringify(now().notices)).toContain('Gimmels')
+  })
+
+  it('leaves a notice edited by hand alone, and says so', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    await publish(api, bulletin('Meets Sunday.'), kept)
+    const notice = now().notices.find((n) => 'title' in n && n.title?.en === 'Book Club')!
+    ;(notice as { text: { en: string } }).text = { en: 'Cancelled!' }
+    const out = await publish(api, bulletin('Meets Monday instead.'), kept)
+    expect(out.updated).toEqual([])
+    expect(out.skipped.join()).toContain('Cancelled!')
+    expect(report(bulletin('x'), out).subject).toContain('1 not added')
+  })
+
+  it('names a long link by its site and keeps the link on the notice', async () => {
+    const { api, now } = fake()
+    const url = 'https://chat.whatsapp.com/abcdefghijklmnopqrstuvwxyz0123456789'
+    const out = await publish(api, bulletin(`Join at ${url}.`), memory())
+    expect(out.skipped).toEqual([])
+    expect(JSON.stringify(now().notices)).toContain('Join at chat.whatsapp.com.')
+    expect(JSON.stringify(now().notices)).toContain(url)
+  })
+
+  it('stops, to try again later, when every write would fail', async () => {
+    const { api } = fake()
+    api.write = async () => {
+      throw new Error('Beitecha: A valid API key is required')
+    }
+    await expect(publish(api, bulletin('x'), memory())).rejects.toThrow('API key')
+  })
+
+  it('ignores a week that is over', async () => {
+    const old = { ...bulletin('x'), from: '2020-01-04', to: '2020-01-10', shabbos: '2020-01-04' }
+    const out = await publish(fake().api, old, memory())
+    expect(out.added).toEqual([])
+    expect(out.skipped[0]).toContain('ended')
+  })
+})
+
+describe('the email', () => {
+  it('takes only the announcements PDF', async () => {
+    const part = (name: string, body: string) =>
+      `--b\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="${name}"\r\n\r\n${body}\r\n`
+    const raw =
+      'Subject: [yistl] announcements\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n' +
+      part('Chanukah flyer.pdf', 'flyer') +
+      part('Announcements 12-5-2026-V1 .pdf', 'bulletin') +
+      '--b--\r\n'
+    const { subject, pdfs } = await bulletinsIn(raw)
+    expect(subject).toContain('announcements')
+    expect(pdfs.map((p) => new TextDecoder().decode(p).trim())).toEqual(['bulletin'])
+  })
+})

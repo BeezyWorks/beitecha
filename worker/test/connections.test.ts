@@ -332,8 +332,8 @@ describe('listing, changing and revoking', () => {
     const before = (await call('PATCH', path, { mode: 'review' }, owner)).data.connection.mode
     expect(before).toBe('review')
     expect((await call('PATCH', path, { mode: 'publish' }, editor)).status).toBe(403)
-    expect((await call('PATCH', path, { scopes: ['rules'] }, editor)).status).toBe(403)
-    expect((await call('PATCH', path, { scopes: ['rules'] }, owner)).status).toBe(200)
+    expect((await call('PATCH', path, { scopes: ['minyanim'] }, editor)).status).toBe(403)
+    expect((await call('PATCH', path, { scopes: ['minyanim'] }, owner)).status).toBe(200)
     await call('PATCH', path, { mode: 'publish' }, owner)
     const own = await call(
       'PATCH',

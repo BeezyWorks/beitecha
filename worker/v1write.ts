@@ -2,6 +2,8 @@ import {
   applyOperation,
   isRemoval,
   operationScope,
+  operationScopes,
+  type Scope,
   todayIn,
   type Entry,
   type Operation,
@@ -23,6 +25,7 @@ import {
   notFound,
   type AuthedConnection,
   type Connection,
+  type Level,
   type Mode,
 } from './connections'
 import type { Env } from './env'
@@ -203,10 +206,8 @@ export async function writeOperation(
   { key, replayWindowMs = IDEMPOTENCY_MS }: { key: string | null; replayWindowMs?: number },
 ): Promise<WriteOutcome> {
   assertWritesOn(env)
-  const scope = operationScope(op)
-  if (!scope)
+  if (!operationScope(op))
     throw new ApiError(400, 'invalid', `${String(op.op).slice(0, 40)} is not an operation`)
-  requireScope(connection, scope)
 
   const now = Date.now()
   if (key) {
@@ -235,6 +236,12 @@ export async function writeOperation(
     .bind(shul.id)
     .first<ShulRow>()
   if (!row) throw notFound()
+  // The areas it touches (a minyan or a shiur, from the schedule); each one must be allowed, and each has its own level.
+  const needed = operationScopes(shulRecord(row).schedule, op, !!connection.levels)
+  for (const scope of needed) requireScope(connection, scope)
+  const levelOf = (scope: Scope): Level =>
+    connection.levels?.[scope] ?? (connection.mode === 'review' ? 'approval' : 'direct')
+  const asksFirst = needed.some((scope) => levelOf(scope) === 'approval')
   const tz = shulRecord(row).schedule.settings.location.timeZone
   const today = todayIn(tz)
 
@@ -313,7 +320,15 @@ export async function writeOperation(
   const holds = (r: Applied) =>
     role === 'owner' && connection.kind === 'oauth'
       ? null
-      : pendingReason(connection, op, r, guardedToday, shul.minyanMode)
+      : pendingReason(
+          { id: connection.id, mode: asksFirst ? 'review' : 'publish' },
+          op,
+          r,
+          // Someone an owner trusted area by area isn't also held to the daily allowance of edits to others' items,
+          // and with minyanim granted directly a minyan's time changes go live.
+          connection.levels ? 0 : guardedToday,
+          connection.levels?.minyanim === 'direct' ? 'publish' : shul.minyanMode,
+        )
   const reason = holds(dry)
   if (reason) return wait(dry, reason)
 

@@ -148,7 +148,7 @@ export type Operation =
   | ({ op: 'cholim.renew' } & PersonRef)
 
 export type OperationName = Operation['op']
-export type Scope = 'sponsors' | 'notices' | 'changes' | 'events' | 'yahrzeits' | 'occasions' | 'cholim' | 'rules' | 'settings'
+export type Scope = 'sponsors' | 'notices' | 'changes' | 'events' | 'yahrzeits' | 'occasions' | 'cholim' | 'minyanim' | 'shiurim' | 'settings'
 
 /** The scope a connection needs for an operation. */
 export function operationScope(op: Pick<Operation, 'op'>): Scope | undefined {
@@ -161,9 +161,41 @@ export function operationScope(op: Pick<Operation, 'op'>): Scope | undefined {
     yahrzeit: 'yahrzeits',
     occasion: 'occasions',
     cholim: 'cholim',
-    rule: 'rules',
+    rule: 'minyanim',
     settings: 'settings',
   } as Record<string, Scope>)[group]
+}
+
+const scopeOfKind = (kind: unknown): Scope => (kind === 'tefila' ? 'minyanim' : 'shiurim')
+
+/**
+ * Every scope an operation needs. The weekly schedule is split by what the event is: a minyan needs `minyanim`, a shiur
+ * or program `shiurim` (changing an event's kind needs both). With `byKind`, a one-time change to an event
+ * (`change.*`) needs the scope of that event's kind instead of the catch-all `changes`, so a person trusted with
+ * shiurim can't retime a minyan.
+ */
+export function operationScopes(schedule: Schedule, op: Operation, byKind = false): Scope[] {
+  const base = operationScope(op)
+  if (!base) return []
+  const kindOf = (id: unknown): unknown => {
+    const ev = schedule.events.find((e) => e.id === id)
+    if (ev) return ev.kind
+    const one = schedule.exceptions.find((x) => x.type === 'add' && x.event.id === id)
+    return one && one.type === 'add' ? one.event.kind : undefined
+  }
+  if (op.op === 'rule.create') return [scopeOfKind((op.event as { kind?: unknown } | undefined)?.kind)]
+  if (op.op === 'rule.update' || op.op === 'rule.delete') {
+    const old = kindOf(op.id)
+    if (old === undefined) return ['minyanim', 'shiurim']
+    const next = op.op === 'rule.update' && isObject(op.patch) && typeof op.patch.kind === 'string' ? op.patch.kind : old
+    return [...new Set([scopeOfKind(old), scopeOfKind(next)])]
+  }
+  if (byKind && op.op.startsWith('change.')) {
+    const t = op as { ref?: string; eventId?: string }
+    const kind = kindOf(t.eventId ?? t.ref?.split('@')[0])
+    if (kind !== undefined) return [scopeOfKind(kind)]
+  }
+  return [base]
 }
 
 /** Deletions count against a connection's daily removal allowance. */
@@ -728,7 +760,7 @@ function eventDelete(s: Schedule, op: Extract<Operation, { op: 'event.delete' }>
 // The weekly schedule and the settings (owners, or members an owner trusted with them)
 
 const MAX_RULE_BYTES = 6000
-const WEEKLY = 'Changes the weekly schedule'
+const WEEKLY = 'Changes a minyan\'s weekly schedule'
 
 /** RFC 7386: objects merge, `null` removes, anything else (arrays too) replaces. */
 function mergePatch(target: unknown, patch: unknown): unknown {
@@ -763,20 +795,22 @@ function ruleOp(s: Schedule, op: Extract<Operation, { op: 'rule.create' | 'rule.
     if (!isObject(op.event)) return invalid('event', 'must be an event')
     const id = typeof op.event.id === 'string' ? op.event.id : ed.newId('events')
     if (ed.find('events', id)) return fail('conflict', `an event "${id}" already exists; use rule.update`)
-    ed.put('events', checkEvent(s, { ...op.event, id }, ctx.today))
-    return ed.result(id, WEEKLY)
+    const made = checkEvent(s, { ...op.event, id }, ctx.today)
+    ed.put('events', made)
+    return ed.result(id, made.kind === 'tefila' ? WEEKLY : undefined)
   }
   const old = ed.find<EventDef>('events', String(op.id))
   if (!old) return fail('not_found', `no weekly event "${String(op.id)}"`)
   if (op.op === 'rule.delete') {
     ed.remove('events', old.id)
     for (const x of [...ed.list<Exception>('exceptions')]) if (x.type !== 'add' && x.eventId === old.id) ed.remove('exceptions', x.id)
-    return ed.result(old.id, WEEKLY)
+    return ed.result(old.id, old.kind === 'tefila' ? WEEKLY : undefined)
   }
   if (!isObject(op.patch)) return invalid('patch', 'must be an object')
   const merged = mergePatch(old, { ...op.patch, id: old.id }) as Record<string, unknown>
-  ed.put('events', checkEvent(s, merged, ctx.today))
-  return ed.result(old.id, WEEKLY)
+  const next = checkEvent(s, merged, ctx.today)
+  ed.put('events', next)
+  return ed.result(old.id, old.kind === 'tefila' || next.kind === 'tefila' ? WEEKLY : undefined)
 }
 
 function settingsUpdate(s: Schedule, op: Extract<Operation, { op: 'settings.update' }>): ApplyResult {
@@ -788,7 +822,6 @@ function settingsUpdate(s: Schedule, op: Extract<Operation, { op: 'settings.upda
     before: [{ list: 'settings', item: { id: 'settings', settings: s.settings } as { id: string } }],
     after: [{ list: 'settings', item: { id: 'settings', settings } as { id: string } }],
     target: 'settings',
-    needsReview: 'Changes the shul\'s settings',
   }
 }
 

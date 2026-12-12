@@ -35,12 +35,17 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
     Sections like "Shabbos afternoon" are the client's, from the times. A reminder with an `eventId` comes down
     after its one-time event (`noticeLastDay`).
 - **The MCP is the full admin.** `worker/mcp.ts` (hosted at `/mcp`, OAuth) reads and writes everything the admin does: one-time
-  things through the original tools, and the weekly schedule and settings through `get_schedule`, `create/update/delete_weekly_event`
-  (`rule.*` operations, merge patches on an `EventDef`) and `update_settings` (`settings.update`, a merge patch; undo restores
-  the old settings whole). An **owner** over the assistant holds every scope and is never held for approval (`authedOf`,
-  `writeOperation`); keys an owner makes keep the scopes and mode they were made with. A **member** gets the default scopes; only an owner
-  can grant `rules`/`settings` (`OWNER_SCOPES`) or lift a connection from `review` (changes wait in Pending for a gabbai). There
-  is no separate super-admin role: owners are the top.
+  things through the original tools; the weekly schedule through `get_schedule`, `create/update/delete_weekly_event` (`rule.*`
+  operations, merge patches on an `EventDef`); `update_settings` (`settings.update`, a merge patch; undo restores the old
+  settings whole); and, for owners, `list_team`, `set_permissions` and `invite_member`. An **owner** over the assistant does everything,
+  never held for approval (`authedOf`, `writeOperation`); keys an owner makes keep the scopes and mode they were made with.
+  **Everyone else is per person, per area** (`members.mcp_grants`, set by an owner in Team or over MCP, or at invite):
+  `{ area: 'direct' | 'approval' }`, an area left out is not allowed. Areas are the engine's `Scope`s: `minyanim` and `shiurim`
+  (the weekly events by their kind, and one-time changes to events of that kind: `operationScopes(…, byKind)`), `settings`,
+  `sponsors`, `notices`, `events`, `changes`, `yahrzeits`, `occasions`, `cholim`. `direct` goes live, `approval` waits in Pending.
+  With `minyanim: direct` a minyan's time changes skip the shul's `minyanMode`; people with grants skip the daily allowance of
+  edits to others' items. A member without grants has the connection's own scopes and mode (the older behavior). A member can't
+  widen their own access to `minyanim`/`shiurim`/`settings` or lift `review`. No super-admin role: owners are the top.
 - **Worker (`worker/`).** Plain router in `index.ts`; handlers in `shuls.ts`. D1 tables in `migrations/`. Writes use a
   revision check in one SQL statement (409 with the current record, like the accounts service's `app_data`). Auth: the
   app sends the Baderech bearer token, the worker checks it with `GET /api/auth/get-session` on the accounts Worker

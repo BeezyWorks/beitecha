@@ -23,8 +23,9 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   yahrzeits: 'Yahrzeits',
   occasions: 'Birthdays & anniversaries',
   cholim: 'Refuah shleimah',
-  rules: 'Weekly schedule (owner only)',
-  settings: 'Settings (owner only)',
+  minyanim: 'Minyanim (weekly times, one-time changes)',
+  shiurim: 'Shiurim and programs (weekly, one-time changes)',
+  settings: 'Settings',
 }
 
 /** In the order the admin lists them; refuah names are opt-in. */
@@ -36,11 +37,12 @@ export const ALL_SCOPES: Scope[] = [
   'yahrzeits',
   'occasions',
   'cholim',
-  'rules',
+  'minyanim',
+  'shiurim',
   'settings',
 ]
 export const DEFAULT_SCOPES: Scope[] = ALL_SCOPES.filter(
-  (s) => s !== 'cholim' && s !== 'rules' && s !== 'settings',
+  (s) => s !== 'cholim' && s !== 'minyanim' && s !== 'shiurim' && s !== 'settings',
 )
 
 export const MODE_LABELS: Record<ConnectionMode, string> = {
@@ -348,4 +350,30 @@ export function beforeAfter(before: Entry[], after: Entry[]): { was?: string; no
   const was = before.map(entryLabel).filter(Boolean).join(', ')
   const now = after.map(entryLabel).filter(Boolean).join(', ')
   return { ...(was && { was }), ...(now && { now }) }
+}
+
+export type GrantLevel = 'none' | 'approval' | 'direct'
+
+/** The areas an owner can give a person's assistant, in the order the Team tab lists them. */
+export const GRANT_AREAS: { scope: Scope; label: string }[] = [
+  { scope: 'minyanim', label: SCOPE_LABELS.minyanim },
+  { scope: 'shiurim', label: SCOPE_LABELS.shiurim },
+  { scope: 'settings', label: SCOPE_LABELS.settings },
+  { scope: 'sponsors', label: SCOPE_LABELS.sponsors },
+  { scope: 'notices', label: SCOPE_LABELS.notices },
+  { scope: 'events', label: SCOPE_LABELS.events },
+  { scope: 'changes', label: SCOPE_LABELS.changes },
+  { scope: 'yahrzeits', label: SCOPE_LABELS.yahrzeits },
+  { scope: 'occasions', label: SCOPE_LABELS.occasions },
+  { scope: 'cholim', label: SCOPE_LABELS.cholim },
+]
+
+/** A member's stored grants, as area → level (areas left out are "none"). */
+export function grantsOf(json: string | null | undefined): Record<string, GrantLevel> {
+  try {
+    const v = JSON.parse(json ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  } catch {
+    return {}
+  }
 }

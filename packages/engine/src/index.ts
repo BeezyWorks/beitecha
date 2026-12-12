@@ -110,6 +110,7 @@ export {
   applyOperation,
   isRemoval,
   operationScope,
+  operationScopes,
   revertOperation,
   type ApplyResult,
   type Change,

@@ -4,6 +4,8 @@ import { ownChanges, undoForConnection, keyChangeView } from './changes'
 import {
   countBadSecret,
   oauthHasScope,
+  grantsInput,
+  parseGrants,
   requireOAuthConnection,
   userShuls,
   type AuthedConnection,
@@ -65,7 +67,9 @@ interface Tool {
   readOnly?: boolean
   destructive?: boolean
   /** Listed only to a connection that holds this scope (`cholim` is opt-in). */
-  needs?: Scope
+  needs?: Scope | Scope[]
+  /** Listed and usable only by an owner of the shul. */
+  ownerOnly?: boolean
   /** No `shul` argument (it lists them). */
   noShul?: boolean
   run(ctx: Ctx, args: Args): Promise<ToolOut>
@@ -566,8 +570,9 @@ const TOOLS: Tool[] = [
     async run(ctx, a) {
       const auth = await ctx.connect(a.shul)
       const part = typeof a.part === 'string' ? a.part : 'events'
-      if (!auth.connection.scopes.includes(part === 'settings' ? 'settings' : 'rules'))
-        throw forbidden(part === 'settings' ? 'settings' : 'rules')
+      const allowed = part === 'settings' ? ['settings'] : ['minyanim', 'shiurim']
+      if (!allowed.some((x) => auth.connection.scopes.includes(x as Scope)))
+        throw forbidden(allowed[0])
       const row = await ctx.env.DB.prepare('SELECT * FROM shuls WHERE id = ?')
         .bind(auth.shul.id)
         .first<ShulRow>()
@@ -579,11 +584,21 @@ const TOOLS: Tool[] = [
           data: { revision, settings: schedule.settings },
         }
       if (part === 'event') {
-        const ev = schedule.events.find((e) => e.id === a.id)
+        const ev = schedule.events.find(
+          (e) =>
+            e.id === a.id &&
+            auth.connection.scopes.includes(e.kind === 'tefila' ? 'minyanim' : 'shiurim'),
+        )
         if (!ev) throw new ApiError(404, 'not_found', `No weekly event "${String(a.id)}"`)
         return { text: JSON.stringify(ev), data: { revision, event: ev } }
       }
-      const events = schedule.events.filter((e) => !(e as { origin?: unknown }).origin)
+      // Someone trusted with only one kind sees only that kind.
+      const seeMinyanim = auth.connection.scopes.includes('minyanim')
+      const seeShiurim = auth.connection.scopes.includes('shiurim')
+      const events = schedule.events.filter(
+        (e) =>
+          !(e as { origin?: unknown }).origin && (e.kind === 'tefila' ? seeMinyanim : seeShiurim),
+      )
       return {
         text: events
           .map((e) => `${e.id}: ${localized(e.name)} (${e.kind}) ${JSON.stringify(e.rules)}`)
@@ -599,7 +614,7 @@ const TOOLS: Tool[] = [
       'Add a recurring event (a minyan or shiur) as JSON: { id?, name, kind: tefila|shiur|other, tefila?, rules: [{ when, time }, …] }. Copy the shape of an existing event from get_schedule. Confirm first.',
     properties: { event: { type: 'object', description: 'The event definition' } },
     required: ['event'],
-    needs: 'rules',
+    needs: ['minyanim', 'shiurim'],
   }),
   write((a) => pick('rule.update', a, ['id', 'patch']), {
     name: 'update_weekly_event',
@@ -611,7 +626,7 @@ const TOOLS: Tool[] = [
       patch: { type: 'object', description: 'Keys to change' },
     },
     required: ['id', 'patch'],
-    needs: 'rules',
+    needs: ['minyanim', 'shiurim'],
   }),
   write((a) => pick('rule.delete', a, ['id']), {
     name: 'delete_weekly_event',
@@ -621,7 +636,7 @@ const TOOLS: Tool[] = [
     properties: { id: str('The event id') },
     required: ['id'],
     destructive: true,
-    needs: 'rules',
+    needs: ['minyanim', 'shiurim'],
   }),
   write((a) => pick('settings.update', a, ['patch']), {
     name: 'update_settings',
@@ -632,6 +647,157 @@ const TOOLS: Tool[] = [
     required: ['patch'],
     needs: 'settings',
   }),
+
+  {
+    name: 'list_team',
+    title: 'Who is on the team and what their assistants may do',
+    description:
+      'Owners only. List the shul’s members, their role and what each person’s assistant may do in each area. Areas: minyanim (weekly minyan times and one-time changes to a minyan), shiurim (weekly shiurim and programs, and one-time changes to them), settings, sponsors, notices, events (one-time events), yahrzeits, occasions (birthdays and anniversaries), cholim (refuah names), changes (one-time changes to any event). Each is direct (live at once) or approval (waits for a gabbai); an area not listed is not allowed. Owners can do everything, directly.',
+    properties: {},
+    readOnly: true,
+    ownerOnly: true,
+    async run(ctx, a) {
+      const auth = await ctx.connect(a.shul)
+      if (auth.role !== 'owner') throw forbidden('owner')
+      const { results } = await ctx.env.DB.prepare(
+        'SELECT user_id, role, name, mcp_grants FROM members WHERE shul_id = ? ORDER BY created_at',
+      )
+        .bind(auth.shul.id)
+        .all<{ user_id: string; role: string; name: string | null; mcp_grants: string | null }>()
+      const members = results.map((m) => ({
+        userId: m.user_id,
+        name: m.name,
+        role: m.role,
+        grants:
+          m.role === 'owner' ? 'everything, directly' : (parseGrants(m.mcp_grants) ?? 'defaults'),
+      }))
+      return {
+        text: members
+          .map(
+            (m) =>
+              `${m.name ?? m.userId} (${m.role}, id ${m.userId}): ${
+                typeof m.grants === 'string'
+                  ? m.grants
+                  : Object.entries(m.grants)
+                      .map(([k, v]) => `${k} ${v}`)
+                      .join(', ') || 'nothing'
+              }`,
+          )
+          .join('\n'),
+        data: { members },
+      }
+    },
+  },
+  {
+    name: 'set_permissions',
+    title: 'Set what a member’s assistant may do',
+    description:
+      'Owners only. Set, area by area, what one member’s assistant may do: { "shiurim": "direct", "minyanim": "approval" }. Levels: direct (live at once), approval (waits for a gabbai to approve), none (not allowed). This replaces their whole list, so send every area they should have. Pass grants null to put them back on the defaults. Identify the member by userId or by part of their name (list_team). Say plainly what she will be able to do and confirm first.',
+    properties: {
+      member: str('The member’s userId, or part of their name; must match exactly one'),
+      grants: {
+        type: ['object', 'null'],
+        description: 'Area → direct | approval | none',
+        additionalProperties: { type: 'string', enum: ['direct', 'approval', 'none'] },
+      },
+    },
+    required: ['member', 'grants'],
+    ownerOnly: true,
+    destructive: true,
+    async run(ctx, a) {
+      const auth = await ctx.connect(a.shul)
+      if (auth.role !== 'owner') throw forbidden('owner')
+      const needle = String(a.member ?? '')
+        .trim()
+        .toLowerCase()
+      if (!needle) throw new ApiError(400, 'invalid', 'member is required')
+      const { results } = await ctx.env.DB.prepare(
+        'SELECT user_id, role, name FROM members WHERE shul_id = ?',
+      )
+        .bind(auth.shul.id)
+        .all<{ user_id: string; role: string; name: string | null }>()
+      const exact = results.filter((m) => m.user_id === a.member)
+      const hits = exact.length
+        ? exact
+        : results.filter((m) => (m.name ?? '').toLowerCase().includes(needle))
+      if (hits.length !== 1)
+        throw new ApiError(
+          hits.length ? 400 : 404,
+          hits.length ? 'ambiguous' : 'not_found',
+          hits.length
+            ? `${hits.length} members match "${String(a.member)}"; use one of their ids`
+            : `No member matches "${String(a.member)}". Nothing changed.`,
+          hits.length
+            ? { candidates: hits.map((m) => ({ id: m.user_id, name: m.name ?? m.user_id })) }
+            : undefined,
+        )
+      const [m] = hits
+      if (m.role === 'owner')
+        throw new ApiError(
+          400,
+          'invalid',
+          `${m.name ?? 'That person'} is an owner and can already do everything. Nothing changed.`,
+        )
+      const grants = grantsInput(a.grants)
+      await ctx.env.DB.prepare(
+        'UPDATE members SET mcp_grants = ?3 WHERE shul_id = ?1 AND user_id = ?2',
+      )
+        .bind(auth.shul.id, m.user_id, grants === null ? null : JSON.stringify(grants))
+        .run()
+      const said =
+        grants === null
+          ? 'the defaults'
+          : Object.entries(grants)
+              .map(([k, v]) => `${k} ${v}`)
+              .join(', ') || 'nothing'
+      return {
+        text: `${m.name ?? m.user_id}’s assistant may now do: ${said}.`,
+        data: { userId: m.user_id, grants },
+      }
+    },
+  },
+  {
+    name: 'invite_member',
+    title: 'Invite someone to the team',
+    description:
+      'Owners only. Make an invitation link (good for 14 days) for a new member, optionally with what their assistant may do (same grants as set_permissions). Send the link to them yourself; nothing is emailed. Confirm first.',
+    properties: {
+      role: { type: 'string', enum: ['editor', 'owner'], description: 'Default editor' },
+      grants: {
+        type: 'object',
+        description: 'Area → direct | approval | none, for an editor',
+        additionalProperties: { type: 'string', enum: ['direct', 'approval', 'none'] },
+      },
+    },
+    ownerOnly: true,
+    async run(ctx, a) {
+      const auth = await ctx.connect(a.shul)
+      if (auth.role !== 'owner') throw forbidden('owner')
+      const grants = a.grants === undefined ? null : grantsInput(a.grants)
+      const bytes = crypto.getRandomValues(new Uint8Array(18))
+      const token = btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+      const role = a.role === 'owner' ? 'owner' : 'editor'
+      await ctx.env.DB.prepare(
+        'INSERT INTO invites (token, shul_id, role, created_by, expires_at, mcp_grants) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+        .bind(
+          token,
+          auth.shul.id,
+          role,
+          ctx.identity.userId,
+          Date.now() + 14 * 86_400_000,
+          grants && JSON.stringify(grants),
+        )
+        .run()
+      const url = `${ctx.env.PUBLIC_URL}/invite/${token}`
+      return {
+        text: `Invitation as ${role}: ${url} (good for 14 days).`,
+        data: { url, role, grants },
+      }
+    },
+  },
   {
     name: 'list_pending',
     title: 'Changes waiting for a gabbai',
@@ -952,9 +1118,14 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 
 async function listTools(env: Env, identity: OAuthIdentity) {
   const held = new Map<Scope, boolean>()
-  for (const scope of ['cholim', 'rules', 'settings'] as Scope[])
+  for (const scope of ['cholim', 'minyanim', 'shiurim', 'settings'] as Scope[])
     held.set(scope, await oauthHasScope(env, identity, scope))
-  return TOOLS.filter((t) => !t.needs || held.get(t.needs)).map((t) => ({
+  const owner = (await userShuls(env, identity.userId)).some(
+    (s) => s.apiEnabled && s.role === 'owner',
+  )
+  const allowed = (t: Tool) =>
+    (!t.ownerOnly || owner) && (!t.needs || [t.needs].flat().some((x) => held.get(x)))
+  return TOOLS.filter(allowed).map((t) => ({
     name: t.name,
     title: t.title,
     description: t.description,

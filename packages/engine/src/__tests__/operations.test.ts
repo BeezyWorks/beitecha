@@ -9,6 +9,7 @@ import {
   foldName,
   isRemoval,
   operationScope,
+  operationScopes,
   revertOperation,
   sampleSchedule,
   sanitizeLink,
@@ -567,8 +568,16 @@ describe('the weekly schedule and settings', () => {
     const back = revertOperation(r.schedule, { before: r.before, after: r.after })
     expect('schedule' in back && back.schedule.settings.language).toBe(base.settings.language)
   })
-  it('needs the rules and settings scopes', () => {
-    expect(operationScope({ op: 'rule.update' })).toBe('rules')
+  it('splits the weekly schedule by what the event is', () => {
+    const minyan = base.events.find((e) => e.kind === 'tefila')!
+    expect(operationScopes(base, { op: 'rule.update', id: minyan.id, patch: {} })).toEqual(['minyanim'])
+    expect(operationScopes(base, { op: 'rule.create', event: { kind: 'shiur' } })).toEqual(['shiurim'])
+    expect(operationScopes(base, { op: 'rule.update', id: minyan.id, patch: { kind: 'shiur' } }).sort()).toEqual(['minyanim', 'shiurim'])
+    expect(operationScopes(base, { op: 'change.retime', eventId: minyan.id, date: today, time: '07:00' }, true)).toEqual(['minyanim'])
+    expect(operationScopes(base, { op: 'change.retime', eventId: minyan.id, date: today, time: '07:00' })).toEqual(['changes'])
+  })
+  it('needs the minyanim and settings scopes', () => {
+    expect(operationScope({ op: 'rule.update' })).toBe('minyanim')
     expect(operationScope({ op: 'settings.update' })).toBe('settings')
   })
 })

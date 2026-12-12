@@ -135,6 +135,9 @@ async function newShul(
   return slug
 }
 
+const names = async (u: string) =>
+  ((await mcp(await sign({ sub: u }), 'tools/list')).data.result.tools as any[]).map((t) => t.name)
+
 async function addMember(slug: string, owner: string, member: string) {
   const invite = await call(
     'POST',
@@ -687,7 +690,7 @@ describe('tools', () => {
     const grant = await call(
       'PATCH',
       `/api/shuls/${slug}/connections/${row.id}`,
-      { scopes: ['notices', 'rules'] },
+      { scopes: ['notices', 'minyanim'] },
       { token: owner },
     )
     expect(grant.status).toBe(200)
@@ -703,6 +706,116 @@ describe('tools', () => {
     )
     expect(ok.status).toBe(200)
     expect((await schedule(slug)).events.some((e: any) => e.id === 'extra-minyan')).toBe(true)
+  })
+
+  it('gives each person their own areas, direct or after approval', async () => {
+    const yaakov = user('yaakov')
+    const slug = await newShul(yaakov, { enabled: true, defaultMode: 'review' })
+    const [sheryl, jim, alec, seth] = ['sheryl', 'jim', 'alec', 'seth'].map((n) => user(n))
+    for (const u of [sheryl, jim, alec, seth]) await addMember(slug, yaakov, u)
+    const grant = async (who: string, grants: unknown) => {
+      const r = await tool(yaakov, 'set_permissions', { member: who, grants })
+      expect(r.isError).toBe(false)
+    }
+    await grant(sheryl, {
+      minyanim: 'direct',
+      shiurim: 'direct',
+      settings: 'direct',
+      sponsors: 'direct',
+      notices: 'direct',
+      events: 'direct',
+      changes: 'direct',
+      yahrzeits: 'direct',
+      occasions: 'direct',
+      cholim: 'direct',
+    })
+    await grant(jim, { shiurim: 'direct' })
+    await grant(alec, { minyanim: 'direct' })
+    await grant(seth, { sponsors: 'direct', notices: 'direct' })
+
+    const minyan = (await tool(yaakov, 'get_schedule', {})).data.events.find(
+      (e: any) => e.kind === 'tefila',
+    )
+    const shiur = {
+      id: 'daf',
+      name: 'Daf Yomi',
+      kind: 'shiur',
+      rules: [{ time: { clock: '06:00' } }],
+    }
+    expect((await tool(yaakov, 'create_weekly_event', { event: shiur })).text).toContain(
+      'Live now.',
+    )
+    const day = later(3)
+    const retime = (id: string) => ({ ref: `${id}@${day}`, time: '07:15' })
+
+    // Yaakov, the owner: everything, live.
+    expect((await tool(yaakov, 'retime_event', retime(minyan.id))).text).toContain('Live now.')
+
+    // Sheryl: everything, live — even a minyan's time.
+    expect(
+      (await tool(sheryl, 'update_weekly_event', { id: 'daf', patch: { room: 'A' } })).text,
+    ).toContain('Live now.')
+    expect((await tool(sheryl, 'update_settings', { patch: { language: 'he' } })).text).toContain(
+      'Live now.',
+    )
+    expect(
+      (await tool(sheryl, 'cancel_event', { ref: `${minyan.id}@${later(4)}` })).text,
+    ).toContain('Live now.')
+
+    // Jim: shiurim only.
+    expect(await names(jim)).toContain('update_weekly_event')
+    expect(
+      (await tool(jim, 'update_weekly_event', { id: 'daf', patch: { room: 'B' } })).text,
+    ).toContain('Live now.')
+    expect((await tool(jim, 'retime_event', retime('daf'))).text).toContain('Live now.')
+    expect(
+      (await tool(jim, 'update_weekly_event', { id: minyan.id, patch: { room: 'B' } })).isError,
+    ).toBe(true)
+    expect((await tool(jim, 'retime_event', retime(minyan.id))).isError).toBe(true)
+    expect((await tool(jim, 'update_settings', { patch: { language: 'en' } })).isError).toBe(true)
+    expect(
+      (await tool(jim, 'get_schedule', {})).data.events.every((e: any) => e.kind !== 'tefila'),
+    ).toBe(true)
+
+    // Alec: minyanim only.
+    expect(
+      (await tool(alec, 'update_weekly_event', { id: minyan.id, patch: { room: 'C' } })).text,
+    ).toContain('Live now.')
+    expect((await tool(alec, 'retime_event', retime(minyan.id))).text).toContain('Live now.')
+    expect(
+      (await tool(alec, 'update_weekly_event', { id: 'daf', patch: { room: 'C' } })).isError,
+    ).toBe(true)
+    expect((await tool(alec, 'retime_event', retime('daf'))).isError).toBe(true)
+
+    // Seth: sponsorships and notices, nothing else.
+    expect(
+      (await tool(seth, 'add_notice', { kind: 'announcement', text: 'Kiddush' })).text,
+    ).toContain('Live now.')
+    expect((await tool(seth, 'retime_event', retime(minyan.id))).isError).toBe(true)
+    expect(
+      (await tool(seth, 'create_event', { name: 'X', date: day, time: '20:00' })).isError,
+    ).toBe(true)
+    expect(await names(seth)).not.toContain('update_weekly_event')
+
+    // Make Jim ask first for shiurim: his change now waits, and an owner approves it.
+    await grant(jim, { shiurim: 'approval', notices: 'direct' })
+    const waits = await tool(jim, 'update_weekly_event', { id: 'daf', patch: { room: 'D' } })
+    expect(waits.data.status).toBe('pending')
+    expect((await schedule(slug)).events.find((e: any) => e.id === 'daf').room).toBe('B')
+    const ok = await call(
+      'POST',
+      `/api/shuls/${slug}/changes/${waits.data.changeId}/approve`,
+      undefined,
+      { token: yaakov },
+    )
+    expect(ok.status).toBe(200)
+    expect((await schedule(slug)).events.find((e: any) => e.id === 'daf').room).toBe('D')
+
+    // Members can't change permissions; the team and invitations are the owner's.
+    expect((await tool(jim, 'set_permissions', { member: 'alec', grants: {} })).isError).toBe(true)
+    const invite = await tool(yaakov, 'invite_member', { grants: { notices: 'direct' } })
+    expect(invite.data.url).toContain('/invite/')
+    expect((await tool(yaakov, 'list_team', {})).text).toContain('shiurim approval')
   })
 
   it('keeps an event or a notice off the bulletin', async () => {

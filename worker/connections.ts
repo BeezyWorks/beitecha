@@ -16,11 +16,47 @@ export const SCOPES: readonly Scope[] = [
   'yahrzeits',
   'occasions',
   'cholim',
-  'rules',
+  'minyanim',
+  'shiurim',
   'settings',
 ]
 /** Only an owner may hand these out (and owners always hold them): they change the weekly schedule and the settings. */
-export const OWNER_SCOPES: readonly Scope[] = ['rules', 'settings']
+export const OWNER_SCOPES: readonly Scope[] = ['minyanim', 'shiurim', 'settings']
+
+/** What a member's assistant may do in one area: `direct` goes live, `approval` waits for a gabbai. */
+export type Level = 'direct' | 'approval'
+export type Grants = Partial<Record<Scope, Level>>
+
+/** Grants as stored; anything unreadable is "none given" (the connection's own defaults apply). */
+export function parseGrants(text: string | null | undefined): Grants | undefined {
+  if (!text) return undefined
+  try {
+    const v = JSON.parse(text)
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined
+    const out: Grants = {}
+    for (const scope of SCOPES)
+      if (v[scope] === 'direct' || v[scope] === 'approval') out[scope] = v[scope]
+    return out
+  } catch {
+    return undefined
+  }
+}
+
+/** Grants from a request: `{ area: 'direct' | 'approval' | 'none' }`. `null` clears them (back to the defaults). */
+export function grantsInput(v: unknown): Grants | null {
+  if (v === null) return null
+  if (!v || typeof v !== 'object' || Array.isArray(v))
+    throw new HttpError(400, 'grants must be an object like { "shiurim": "direct" } or null')
+  const out: Grants = {}
+  for (const [k, level] of Object.entries(v)) {
+    if (!SCOPES.includes(k as Scope)) throw new HttpError(400, `unknown area: ${k.slice(0, 40)}`)
+    if (level === 'none' || level === null) continue
+    if (level !== 'direct' && level !== 'approval')
+      throw new HttpError(400, `${k} must be direct, approval or none`)
+    out[k as Scope] = level
+  }
+  return out
+}
 /** What a new connection may do; refuah names are opt-in. */
 export const DEFAULT_SCOPES: readonly Scope[] = [
   'sponsors',
@@ -423,6 +459,8 @@ export interface Connection {
   label: string
   scopes: Scope[]
   mode: Mode
+  /** Set when an owner chose this member's permissions area by area; each scope's own level, over `mode`. */
+  levels?: Grants
   expiresAt: number | null
 }
 
@@ -442,7 +480,7 @@ const unauthorized = (message = 'A valid API key is required') =>
  * The shul's switch and slug are returned, not filtered on, so "no such connection" (401) and "not for this shul"
  * (the shared 404) stay apart. `where` picks the row by how the credential identifies it. */
 const ACTIVE_CONNECTION = `
-  SELECT c.*, m.role, s.slug, s.api_enabled, s.api_default_mode, s.api_minyan_mode
+  SELECT c.*, m.role, m.mcp_grants, s.slug, s.api_enabled, s.api_default_mode, s.api_minyan_mode
   FROM connections c
   JOIN members m ON m.shul_id = c.shul_id AND m.user_id = c.user_id
   JOIN shuls s ON s.id = c.shul_id
@@ -450,6 +488,7 @@ const ACTIVE_CONNECTION = `
 
 type ActiveRow = ConnectionRow & {
   role: Role
+  mcp_grants: string | null
   slug: string
   api_enabled: number
   api_default_mode: Mode
@@ -530,6 +569,8 @@ async function authedOf(
   // An owner can do anything over the assistant: every scope, never held for approval.
   // (A key an owner made on purpose, say read-only, stays as made.)
   const owner = row.role === 'owner' && row.kind === 'oauth'
+  // What the owner chose for this person, area by area, rules their assistant over the connection's own scopes.
+  const grants = !owner && row.kind === 'oauth' ? parseGrants(row.mcp_grants) : undefined
   return {
     connection: {
       id: row.id,
@@ -537,8 +578,13 @@ async function authedOf(
       kind: row.kind,
       purpose: row.purpose,
       label: row.label,
-      scopes: owner ? [...SCOPES] : parseScopes(row.scopes),
+      scopes: owner
+        ? [...SCOPES]
+        : grants
+          ? (Object.keys(grants) as Scope[])
+          : parseScopes(row.scopes),
       mode: owner ? 'publish' : row.mode,
+      ...(grants && { levels: grants }),
       expiresAt: row.expires_at,
     },
     shul: {
@@ -572,6 +618,7 @@ export interface MemberShul {
   defaultMode: Mode
   minyanMode: Mode
   memberName: string | null
+  grants: string | null
 }
 
 export const ASSISTANTS_OFF =
@@ -579,7 +626,7 @@ export const ASSISTANTS_OFF =
 
 export async function userShuls(env: Env, userId: string): Promise<MemberShul[]> {
   const { results } = await env.DB.prepare(
-    `SELECT s.id, s.slug, s.api_enabled, s.api_default_mode, s.api_minyan_mode, m.role, m.name AS member_name,
+    `SELECT s.id, s.slug, s.api_enabled, s.api_default_mode, s.api_minyan_mode, m.role, m.name AS member_name, m.mcp_grants,
             COALESCE(NULLIF(json_extract(s.profile, '$.name.en'), ''), json_extract(s.profile, '$.name.he'), s.slug) AS shul_name
      FROM members m JOIN shuls s ON s.id = m.shul_id WHERE m.user_id = ? ORDER BY s.slug LIMIT 50`,
   )
@@ -592,6 +639,7 @@ export async function userShuls(env: Env, userId: string): Promise<MemberShul[]>
       api_minyan_mode: Mode
       role: Role
       member_name: string | null
+      mcp_grants: string | null
       shul_name: string
     }>()
   return results.map((r) => ({
@@ -603,6 +651,7 @@ export async function userShuls(env: Env, userId: string): Promise<MemberShul[]>
     defaultMode: r.api_default_mode,
     minyanMode: r.api_minyan_mode,
     memberName: r.member_name,
+    grants: r.mcp_grants,
   }))
 }
 
@@ -725,6 +774,7 @@ export async function requireOAuthConnection(
 
 const shulFields = (shul: MemberShul) => ({
   role: shul.role,
+  mcp_grants: shul.grants,
   slug: shul.slug,
   api_enabled: 1,
   api_default_mode: shul.defaultMode,
@@ -743,9 +793,11 @@ export async function oauthHasScope(
   identity: OAuthIdentity,
   scope: Scope,
 ): Promise<boolean> {
-  // An owner holds every scope, even before the assistant's first call makes its connection.
-  if ((await userShuls(env, identity.userId)).some((s) => s.apiEnabled && s.role === 'owner'))
-    return true
+  // An owner holds every scope, and what an owner granted a member counts, even before the assistant's first call
+  // makes its connection.
+  const shuls = (await userShuls(env, identity.userId)).filter((s) => s.apiEnabled)
+  if (shuls.some((s) => s.role === 'owner')) return true
+  if (shuls.some((s) => scope in (parseGrants(s.grants) ?? {}))) return true
   const { results } = await env.DB.prepare(
     `${ACTIVE_CONNECTION} c.kind = 'oauth' AND c.user_id = ?2 AND c.oauth_client_id = ?3`,
   )
@@ -758,4 +810,24 @@ export async function oauthHasScope(
 export function requireScope(connection: Pick<Connection, 'scopes'>, scope: Scope): void {
   if (!connection.scopes.includes(scope))
     throw new ApiError(403, 'forbidden', `This connection can't use the ${scope} scope`)
+}
+
+/** An owner sets what one member's assistant may do, area by area. `grants: null` puts them back on the defaults. */
+export async function putMemberGrants(
+  request: Request,
+  env: Env,
+  slug: string,
+  userId: string,
+): Promise<Response> {
+  const { shul } = await shulAndRole(request, env, slug, 'owner')
+  const body = await readJson<Record<string, unknown>>(request, 2048)
+  if (!isObject(body) || !('grants' in body)) throw new HttpError(400, 'grants is required')
+  const grants = grantsInput(body.grants)
+  const res = await env.DB.prepare(
+    'UPDATE members SET mcp_grants = ?3 WHERE shul_id = ?1 AND user_id = ?2',
+  )
+    .bind(shul.id, userId, grants === null ? null : JSON.stringify(grants))
+    .run()
+  if (!res.meta.changes) throw new HttpError(404, 'no such member')
+  return json({ userId, grants })
 }

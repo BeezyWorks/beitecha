@@ -7,6 +7,7 @@ import {
   putApiSettings,
   revokeAllConnections,
   revokeConnection,
+  putMemberGrants,
 } from './connections'
 import {
   approveChange,
@@ -46,6 +47,7 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['GET', /^\/api\/shuls\/([^/]+)\/calendar\.ics$/, (_r, env, [slug]) => getIcs(env, slug)],
   ['GET', /^\/api\/shuls\/([^/]+)\/admin$/, (r, env, [slug]) => getAdmin(r, env, slug)],
   ['POST', /^\/api\/shuls\/([^/]+)\/invites$/, (r, env, [slug]) => createInvite(r, env, slug)],
+  ['PUT', /^\/api\/shuls\/([^/]+)\/members\/([^/]+)\/grants$/, (r, env, [slug, id]) => putMemberGrants(r, env, slug, id)],
   ['DELETE', /^\/api\/shuls\/([^/]+)\/members\/([^/]+)$/, (r, env, [slug, id]) => removeMember(r, env, slug, id)],
   ['POST', /^\/api\/shuls\/([^/]+)\/displays\/([^/]+)$/, (r, env, [slug, id]) => heartbeat(r, env, slug, id)],
   ['GET', /^\/api\/shuls\/([^/]+)\/connections$/, (r, env, [slug]) => listConnections(r, env, slug)],

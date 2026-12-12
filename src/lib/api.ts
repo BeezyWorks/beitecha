@@ -51,6 +51,8 @@ export interface Member {
   role: 'owner' | 'editor'
   name: string | null
   email: string | null
+  /** What their assistant may do, area by area (JSON text); null = the defaults. */
+  mcpGrants?: string | null
 }
 
 export interface ShulAdmin extends ShulFeed {
@@ -193,8 +195,7 @@ export const api = {
   /** The link for the rav, made on first asking, and the answers he sent. */
   ravLink: (slug: string) =>
     request<RavLink>(`/api/shuls/${slug}/rav`, { method: 'POST' }).then((r) => r.data),
-  clearRavAnswers: (slug: string) =>
-    request<null>(`/api/shuls/${slug}/rav`, { method: 'DELETE' }),
+  clearRavAnswers: (slug: string) => request<null>(`/api/shuls/${slug}/rav`, { method: 'DELETE' }),
   /** `null` when unchanged since `etag`. */
   async feed(slug: string, etag?: string | null) {
     const res = await request<ShulFeed>(`/api/shuls/${slug}`, {
@@ -230,6 +231,11 @@ export const api = {
     ).data,
   acceptInvite: async (token: string) =>
     (await request<{ slug: string }>(`/api/invites/${token}`, { body: {} })).data,
+  setMemberGrants: async (slug: string, userId: string, grants: Record<string, string> | null) =>
+    void (await request(`/api/shuls/${slug}/members/${encodeURIComponent(userId)}/grants`, {
+      method: 'PUT',
+      body: { grants },
+    })),
   removeMember: async (slug: string, userId: string) =>
     void (await request(`/api/shuls/${slug}/members/${encodeURIComponent(userId)}`, {
       method: 'DELETE',

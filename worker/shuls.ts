@@ -16,6 +16,7 @@ import {
 } from '@beitecha/engine'
 
 import { requireUser, type User } from './auth'
+import { grantsInput } from './connections'
 import type { Env } from './env'
 import { HttpError, json, readJson } from './http'
 import { icsFeed } from './ics'
@@ -348,7 +349,7 @@ export async function getAdmin(request: Request, env: Env, slug: string): Promis
   const role = await requireRole(env, row, user, 'editor')
   const [members, displays, history] = await Promise.all([
     env.DB.prepare(
-      'SELECT user_id AS userId, role, name, email FROM members WHERE shul_id = ? ORDER BY created_at',
+      'SELECT user_id AS userId, role, name, email, mcp_grants AS mcpGrants FROM members WHERE shul_id = ? ORDER BY created_at',
     )
       .bind(row.id)
       .all(),
@@ -505,17 +506,18 @@ export async function createInvite(request: Request, env: Env, slug: string): Pr
   const user = await requireUser(request, env)
   const row = await findShul(env, slug)
   await requireRole(env, row, user, 'owner')
-  const body = await readJson<{ role?: Role }>(request, 1024)
+  const body = await readJson<{ role?: Role; grants?: unknown }>(request, 2048)
   const role: Role = body.role === 'owner' ? 'owner' : 'editor'
+  const grants = body.grants === undefined ? null : grantsInput(body.grants)
   const bytes = crypto.getRandomValues(new Uint8Array(18))
   const token = btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
   const expiresAt = Date.now() + INVITE_DAYS * 86_400_000
   await env.DB.prepare(
-    'INSERT INTO invites (token, shul_id, role, created_by, expires_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO invites (token, shul_id, role, created_by, expires_at, mcp_grants) VALUES (?, ?, ?, ?, ?, ?)',
   )
-    .bind(token, row.id, role, user.id, expiresAt)
+    .bind(token, row.id, role, user.id, expiresAt, grants && JSON.stringify(grants))
     .run()
   return json({ token, role, expiresAt, url: `${env.PUBLIC_URL}/invite/${token}` }, { status: 201 })
 }
@@ -523,18 +525,33 @@ export async function createInvite(request: Request, env: Env, slug: string): Pr
 export async function acceptInvite(request: Request, env: Env, token: string): Promise<Response> {
   const user = await requireUser(request, env)
   const invite = await env.DB.prepare(
-    'SELECT i.shul_id, i.role, i.expires_at, s.slug FROM invites i JOIN shuls s ON s.id = i.shul_id WHERE i.token = ?',
+    'SELECT i.shul_id, i.role, i.expires_at, i.mcp_grants, s.slug FROM invites i JOIN shuls s ON s.id = i.shul_id WHERE i.token = ?',
   )
     .bind(token)
-    .first<{ shul_id: string; role: Role; expires_at: number; slug: string }>()
+    .first<{
+      shul_id: string
+      role: Role
+      expires_at: number
+      slug: string
+      mcp_grants: string | null
+    }>()
   if (!invite || invite.expires_at < Date.now())
     throw new HttpError(404, 'this invitation has expired')
   // Never demote someone already on the team.
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO members (shul_id, user_id, role, name, email, created_at) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT (shul_id, user_id) DO UPDATE SET role = CASE WHEN members.role = 'owner' THEN 'owner' ELSE excluded.role END`,
-    ).bind(invite.shul_id, user.id, invite.role, user.name, user.email, Date.now()),
+      `INSERT INTO members (shul_id, user_id, role, name, email, created_at, mcp_grants) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (shul_id, user_id) DO UPDATE SET role = CASE WHEN members.role = 'owner' THEN 'owner' ELSE excluded.role END,
+         mcp_grants = COALESCE(excluded.mcp_grants, members.mcp_grants)`,
+    ).bind(
+      invite.shul_id,
+      user.id,
+      invite.role,
+      user.name,
+      user.email,
+      Date.now(),
+      invite.mcp_grants,
+    ),
     env.DB.prepare('DELETE FROM invites WHERE token = ?').bind(token),
   ])
   return json({ slug: invite.slug })

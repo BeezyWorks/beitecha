@@ -544,3 +544,31 @@ describe('off the bulletin', () => {
     expect(operationScope({ op: 'event.bulletin' })).toBe('events')
   })
 })
+
+describe('the weekly schedule and settings', () => {
+  const first = base.events[0]
+  it('creates, patches and deletes a weekly event', () => {
+    const made = ok(run(base, { op: 'rule.create', event: { ...first, id: 'new-min', name: 'Test Minyan' } }))
+    expect(made.needsReview).toBeTruthy()
+    expect(made.schedule.events.some((e) => e.id === 'new-min')).toBe(true)
+    const patched = apply(made.schedule, { op: 'rule.update', id: 'new-min', patch: { room: 'Beis Medrash' } })
+    expect(patched.events.find((e) => e.id === 'new-min')?.room).toBe('Beis Medrash')
+    const gone = apply(patched, { op: 'rule.delete', id: 'new-min' })
+    expect(gone.events.some((e) => e.id === 'new-min')).toBe(false)
+  })
+  it('refuses a duplicate id, a bad kind and an unknown event', () => {
+    expect(err(run(base, { op: 'rule.create', event: { ...first } })).code).toBe('conflict')
+    expect(err(run(base, { op: 'rule.create', event: { ...first, id: 'x', kind: 'nope' } })).code).toBe('invalid')
+    expect(err(run(base, { op: 'rule.delete', id: 'nope' })).code).toBe('not_found')
+  })
+  it('patches settings and undoes it', () => {
+    const r = ok(run(base, { op: 'settings.update', patch: { language: 'he' } }))
+    expect(r.schedule.settings.language).toBe('he')
+    const back = revertOperation(r.schedule, { before: r.before, after: r.after })
+    expect('schedule' in back && back.schedule.settings.language).toBe(base.settings.language)
+  })
+  it('needs the rules and settings scopes', () => {
+    expect(operationScope({ op: 'rule.update' })).toBe('rules')
+    expect(operationScope({ op: 'settings.update' })).toBe('settings')
+  })
+})

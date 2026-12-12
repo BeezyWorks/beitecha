@@ -192,7 +192,13 @@ export async function postOperation(request: Request, env: Env, slug: string): P
  */
 export async function writeOperation(
   env: Env,
-  { connection, shul }: Pick<AuthedConnection, 'connection' | 'shul'>,
+  {
+    connection,
+    shul,
+    role,
+  }: Pick<AuthedConnection, 'connection' | 'shul'> & {
+    role?: AuthedConnection['role']
+  },
   op: Operation,
   { key, replayWindowMs = IDEMPOTENCY_MS }: { key: string | null; replayWindowMs?: number },
 ): Promise<WriteOutcome> {
@@ -303,7 +309,12 @@ export async function writeOperation(
     )
   }
 
-  const reason = pendingReason(connection, op, dry, guardedToday, shul.minyanMode)
+  // An owner's writes are never held for approval.
+  const holds = (r: Applied) =>
+    role === 'owner' && connection.kind === 'oauth'
+      ? null
+      : pendingReason(connection, op, r, guardedToday, shul.minyanMode)
+  const reason = holds(dry)
   if (reason) return wait(dry, reason)
 
   const outcome = await saveSchedule<
@@ -316,7 +327,7 @@ export async function writeOperation(
       const r = applyOperation(schedule, op, ctx(schedule))
       if ('error' in r) return { rejected: { error: r.error } }
       // The schedule may have moved since the dry run (an admin saved); decide again on what is there now.
-      const why = pendingReason(connection, op, r, guardedToday, shul.minyanMode)
+      const why = holds(r)
       if (why) return { rejected: { pending: why, preview: r } }
       return { schedule: r.schedule, result: r }
     },

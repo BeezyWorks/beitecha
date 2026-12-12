@@ -23,6 +23,8 @@ export const SCOPE_LABELS: Record<Scope, string> = {
   yahrzeits: 'Yahrzeits',
   occasions: 'Birthdays & anniversaries',
   cholim: 'Refuah shleimah',
+  rules: 'Weekly schedule (owner only)',
+  settings: 'Settings (owner only)',
 }
 
 /** In the order the admin lists them; refuah names are opt-in. */
@@ -34,8 +36,12 @@ export const ALL_SCOPES: Scope[] = [
   'yahrzeits',
   'occasions',
   'cholim',
+  'rules',
+  'settings',
 ]
-export const DEFAULT_SCOPES: Scope[] = ALL_SCOPES.filter((s) => s !== 'cholim')
+export const DEFAULT_SCOPES: Scope[] = ALL_SCOPES.filter(
+  (s) => s !== 'cholim' && s !== 'rules' && s !== 'settings',
+)
 
 export const MODE_LABELS: Record<ConnectionMode, string> = {
   publish: 'Post right away',
@@ -191,6 +197,8 @@ export function entryLabel(entry: Entry | undefined): string {
     case 'events':
     case 'cholim':
       return loc('name')
+    case 'settings':
+      return 'settings'
     default:
       return loc('displayName') || String(i.hebrewName ?? '')
   }
@@ -322,6 +330,14 @@ export function describeOperation(op: Operation, before?: Entry[], names?: Names
       return `Take ${who(op, before)} off the refuah shleimah list`
     case 'cholim.renew':
       return `Keep ${who(op, before)} on the refuah shleimah list for another month`
+    case 'rule.create':
+      return `Add the weekly event ${quote(text((op.event as { name?: Localized }).name))}`
+    case 'rule.update':
+      return `Change the weekly event ${who(op, before)}`
+    case 'rule.delete':
+      return `Remove the weekly event ${who(op, before)}`
+    case 'settings.update':
+      return `Change the settings (${Object.keys(op.patch).join(', ')})`
     default:
       return `Change the schedule (${(op as { op: string }).op})`
   }

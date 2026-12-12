@@ -1,6 +1,7 @@
 import { HDate } from '@hebcal/core'
 
 import { Calendar, noticeLastDay } from './schedule'
+import { validate } from './validate'
 import { addDays, formatClock, parseClock, parseDate } from './dates'
 import { resolveOccasion } from './occasions'
 import { LIMITS, foldName, sanitizeLink, sanitizeText } from './text'
@@ -135,12 +136,19 @@ export type Operation =
   | ({ op: 'occasion.add'; kind: OccasionKind; by?: 'hebrew' | 'gregorian' } & PersonFields)
   | ({ op: 'occasion.update'; kind: OccasionKind; by?: 'hebrew' | 'gregorian' | null } & PersonRef & PersonFields)
   | ({ op: 'occasion.delete'; kind: OccasionKind } & PersonRef)
+  /** The weekly schedule itself: a recurring event (minyan, shiur) with its rules. `event` is an EventDef; `id` is made if missing. */
+  | { op: 'rule.create'; event: Record<string, unknown> }
+  /** A JSON merge patch (RFC 7386) on the event: given keys replace, `null` removes, `rules` is replaced whole. */
+  | { op: 'rule.update'; id: string; patch: Record<string, unknown> }
+  | { op: 'rule.delete'; id: string }
+  /** A JSON merge patch on the shul's settings (language, zmanim, display, print, location, …). */
+  | { op: 'settings.update'; patch: Record<string, unknown> }
   | { op: 'cholim.add'; name: TextInput }
   | ({ op: 'cholim.remove' } & PersonRef)
   | ({ op: 'cholim.renew' } & PersonRef)
 
 export type OperationName = Operation['op']
-export type Scope = 'sponsors' | 'notices' | 'changes' | 'events' | 'yahrzeits' | 'occasions' | 'cholim'
+export type Scope = 'sponsors' | 'notices' | 'changes' | 'events' | 'yahrzeits' | 'occasions' | 'cholim' | 'rules' | 'settings'
 
 /** The scope a connection needs for an operation. */
 export function operationScope(op: Pick<Operation, 'op'>): Scope | undefined {
@@ -153,6 +161,8 @@ export function operationScope(op: Pick<Operation, 'op'>): Scope | undefined {
     yahrzeit: 'yahrzeits',
     occasion: 'occasions',
     cholim: 'cholim',
+    rule: 'rules',
+    settings: 'settings',
   } as Record<string, Scope>)[group]
 }
 
@@ -177,7 +187,7 @@ export interface OperationError {
   details?: unknown
 }
 
-export type ListKey = 'events' | 'notices' | 'exceptions' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim'
+export type ListKey = 'settings' | 'events' | 'notices' | 'exceptions' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim'
 
 /** One item of one of the schedule's lists, as it was or became. */
 export interface Entry {
@@ -331,6 +341,7 @@ class Editor {
     private readonly ctx: OperationContext,
   ) {
     this.lists = {
+      settings: [],
       events: [...schedule.events],
       notices: [...schedule.notices],
       exceptions: [...schedule.exceptions],
@@ -712,6 +723,75 @@ function eventDelete(s: Schedule, op: Extract<Operation, { op: 'event.delete' }>
   return ed.result(old.event.id)
 }
 
+
+// ---------------------------------------------------------------------------
+// The weekly schedule and the settings (owners, or members an owner trusted with them)
+
+const MAX_RULE_BYTES = 6000
+const WEEKLY = 'Changes the weekly schedule'
+
+/** RFC 7386: objects merge, `null` removes, anything else (arrays too) replaces. */
+function mergePatch(target: unknown, patch: unknown): unknown {
+  if (!isObject(patch)) return patch
+  const out: Record<string, unknown> = isObject(target) ? { ...target } : {}
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+    if (v === null) delete out[k]
+    else out[k] = mergePatch(out[k], v)
+  }
+  return out
+}
+
+const EVENT_KINDS = ['tefila', 'shiur', 'zman', 'other', 'minyan']
+
+function checkEvent(s: Schedule, ev: Record<string, unknown>, today: DateString): EventDef {
+  if (JSON.stringify(ev).length > MAX_RULE_BYTES) return fail('limit', 'that event is too large')
+  if (typeof ev.id !== 'string' || !/^[\w.-]{1,60}$/.test(ev.id)) return invalid('id', 'must be letters, digits, - or _')
+  const name = loc('name', ev.name)
+  if (!name) return invalid('name', 'is required')
+  if (typeof ev.kind !== 'string' || !EVENT_KINDS.includes(ev.kind)) return invalid('kind', 'must be tefila, shiur or other')
+  if (!Array.isArray(ev.rules) || ev.rules.some((r) => !isObject(r))) return invalid('rules', 'must be a list of rules')
+  const next = { ...s, events: [...s.events.filter((e) => e.id !== ev.id), { ...ev, name } as unknown as EventDef] }
+  const bad = validate(next, today, 400).find((i) => i.level === 'error' && i.eventId === ev.id)
+  if (bad) return fail('invalid', `${String(ev.id)}: ${bad.message}`)
+  return { ...ev, name } as unknown as EventDef
+}
+
+function ruleOp(s: Schedule, op: Extract<Operation, { op: 'rule.create' | 'rule.update' | 'rule.delete' }>, ctx: OperationContext): ApplyResult {
+  const ed = new Editor(s, ctx)
+  if (op.op === 'rule.create') {
+    if (!isObject(op.event)) return invalid('event', 'must be an event')
+    const id = typeof op.event.id === 'string' ? op.event.id : ed.newId('events')
+    if (ed.find('events', id)) return fail('conflict', `an event "${id}" already exists; use rule.update`)
+    ed.put('events', checkEvent(s, { ...op.event, id }, ctx.today))
+    return ed.result(id, WEEKLY)
+  }
+  const old = ed.find<EventDef>('events', String(op.id))
+  if (!old) return fail('not_found', `no weekly event "${String(op.id)}"`)
+  if (op.op === 'rule.delete') {
+    ed.remove('events', old.id)
+    for (const x of [...ed.list<Exception>('exceptions')]) if (x.type !== 'add' && x.eventId === old.id) ed.remove('exceptions', x.id)
+    return ed.result(old.id, WEEKLY)
+  }
+  if (!isObject(op.patch)) return invalid('patch', 'must be an object')
+  const merged = mergePatch(old, { ...op.patch, id: old.id }) as Record<string, unknown>
+  ed.put('events', checkEvent(s, merged, ctx.today))
+  return ed.result(old.id, WEEKLY)
+}
+
+function settingsUpdate(s: Schedule, op: Extract<Operation, { op: 'settings.update' }>): ApplyResult {
+  if (!isObject(op.patch) || !Object.keys(op.patch).length) return invalid('patch', 'must be an object with something in it')
+  if (JSON.stringify(op.patch).length > 20_000) return fail('limit', 'that patch is too large')
+  const settings = mergePatch(s.settings, op.patch) as Schedule['settings']
+  return {
+    schedule: { ...s, settings },
+    before: [{ list: 'settings', item: { id: 'settings', settings: s.settings } as { id: string } }],
+    after: [{ list: 'settings', item: { id: 'settings', settings } as { id: string } }],
+    target: 'settings',
+    needsReview: 'Changes the shul\'s settings',
+  }
+}
+
 // ---------------------------------------------------------------------------
 // People: yahrzeits, birthdays and anniversaries, refuah names
 
@@ -879,6 +959,12 @@ export function applyOperation(schedule: Schedule, op: Operation, ctx: Operation
       case 'occasion.update':
       case 'occasion.delete':
         return personOp(schedule, o, ctx)
+      case 'rule.create':
+      case 'rule.update':
+      case 'rule.delete':
+        return ruleOp(schedule, o, ctx)
+      case 'settings.update':
+        return settingsUpdate(schedule, o)
       case 'cholim.add':
       case 'cholim.remove':
       case 'cholim.renew':
@@ -911,6 +997,7 @@ export type RevertResult = { schedule: Schedule } | { conflict: { message: strin
  */
 export function revertOperation(schedule: Schedule, change: Pick<Change, 'before' | 'after'> & { op?: Operation }): RevertResult {
   const lists: Record<ListKey, { id: string }[]> = {
+    settings: [],
     events: [...schedule.events],
     notices: [...schedule.notices],
     exceptions: [...schedule.exceptions],
@@ -918,6 +1005,13 @@ export function revertOperation(schedule: Schedule, change: Pick<Change, 'before
     birthdays: [...(schedule.birthdays ?? [])],
     anniversaries: [...(schedule.anniversaries ?? [])],
     cholim: [...(schedule.cholim ?? [])],
+  }
+  const settingsAfter = change.after.find((a) => a.list === 'settings')
+  const settingsBefore = change.before.find((a) => a.list === 'settings')
+  if (settingsAfter && settingsBefore) {
+    if (!same((settingsAfter.item as unknown as { settings: unknown }).settings, schedule.settings))
+      return { conflict: { message: 'it has been changed since', ids: ['settings'] } }
+    return { schedule: { ...schedule, settings: (settingsBefore.item as unknown as { settings: Schedule['settings'] }).settings } }
   }
   const changed: string[] = []
   for (const { list, item } of change.after) {

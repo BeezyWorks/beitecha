@@ -598,36 +598,40 @@ describe('tools', () => {
   it('posts in publish mode, holds in review mode, and always holds a minyan time change', async () => {
     const owner = user('owner')
     const slug = await newShul(owner, { enabled: true, defaultMode: 'publish' })
-    const live = await tool(owner, 'add_notice', {
+    const ed = user('ed')
+    await addMember(slug, owner, ed)
+    const live = await tool(ed, 'add_notice', {
       kind: 'announcement',
       text: 'Kiddush after davening',
     })
     expect(live.data.status).toBe('applied')
     expect(live.text).toMatch(/Live now\./)
-    const held = await tool(owner, 'retime_event', { ref: `shacharis@${later(2)}`, time: '07:00' })
+    const held = await tool(ed, 'retime_event', { ref: `shacharis@${later(2)}`, time: '07:00' })
     expect(held.isError).toBe(false)
     expect(held.data.status).toBe('pending')
     expect(held.text).toContain('Waiting for a gabbai to approve.')
     expect(held.text).toContain('moved to 07:00')
     expect((await schedule(slug)).exceptions).toEqual([])
-    const cancel = await tool(owner, 'cancel_event', { ref: `shacharis@${later(2)}` })
+    const cancel = await tool(ed, 'cancel_event', { ref: `shacharis@${later(2)}` })
     expect(cancel.data.status).toBe('pending')
     // Something that isn't a minyan goes straight through.
-    const e = await tool(owner, 'create_event', { name: 'Siyum', date: later(2), time: '20:00' })
-    const retimed = await tool(owner, 'retime_event', {
+    const e = await tool(ed, 'create_event', { name: 'Siyum', date: later(2), time: '20:00' })
+    const retimed = await tool(ed, 'retime_event', {
       ref: `${e.data.target}@${later(2)}`,
       time: '21:00',
     })
     expect(retimed.text).toContain('moved to 21:00. Live now.')
 
-    const pending = await tool(owner, 'list_pending')
+    const pending = await tool(ed, 'list_pending')
     expect(pending.data.changes).toHaveLength(2)
     expect(pending.text).toContain('change.retime')
 
     // Review mode: even a notice waits.
     const owner2 = user('owner')
     const slug2 = await newShul(owner2, { enabled: true, defaultMode: 'review' })
-    const wait = await tool(owner2, 'add_notice', { kind: 'announcement', text: 'Hello' })
+    const ed2 = user('ed')
+    await addMember(slug2, owner2, ed2)
+    const wait = await tool(ed2, 'add_notice', { kind: 'announcement', text: 'Hello' })
     expect(wait.data.status).toBe('pending')
     expect(wait.text).toMatch(/Waiting for a gabbai to approve\./)
     expect((await schedule(slug2)).notices).toEqual([])
@@ -640,6 +644,65 @@ describe('tools', () => {
     )
     expect(approved.status).toBe(200)
     expect((await schedule(slug2)).notices).toHaveLength(1)
+  })
+
+  it('lets an owner do everything over the assistant, and a trusted editor only what the owner grants', async () => {
+    const owner = user('owner')
+    const slug = await newShul(owner, { enabled: true, defaultMode: 'review' })
+    const names = async (u: string) =>
+      ((await mcp(await sign({ sub: u }), 'tools/list')).data.result.tools as any[]).map(
+        (t) => t.name,
+      )
+    // An owner is never held for approval, and has every tool.
+    expect(await names(owner)).toEqual(
+      expect.arrayContaining(['create_weekly_event', 'update_settings', 'add_refuah']),
+    )
+    const sched = await tool(owner, 'get_schedule', {})
+    const first = sched.data.events[0]
+    const copy = { ...first, id: 'extra-minyan', name: 'Extra Minyan' }
+    const made = await tool(owner, 'create_weekly_event', { event: copy })
+    expect(made.isError).toBe(false)
+    expect(made.text).toContain('Live now.')
+    expect((await schedule(slug)).events.some((e: any) => e.id === 'extra-minyan')).toBe(true)
+    const upd = await tool(owner, 'update_weekly_event', {
+      id: 'extra-minyan',
+      patch: { room: 'Main' },
+    })
+    expect(upd.text).toContain('Live now.')
+    const set = await tool(owner, 'update_settings', { patch: { language: 'he' } })
+    expect(set.text).toContain('Live now.')
+    expect((await schedule(slug)).settings.language).toBe('he')
+    expect((await tool(owner, 'undo_change', { changeId: set.data.changeId })).isError).toBe(false)
+    expect((await schedule(slug)).settings.language).not.toBe('he')
+    expect((await tool(owner, 'delete_weekly_event', { id: 'extra-minyan' })).text).toContain(
+      'Live now.',
+    )
+
+    // An editor sees none of it until the owner grants it, and then it waits for approval.
+    const ed = user('ed')
+    await addMember(slug, owner, ed)
+    expect(await names(ed)).not.toContain('create_weekly_event')
+    expect((await tool(ed, 'create_weekly_event', { event: copy })).isError).toBe(true)
+    const row = (await connections(slug)).find((c) => c.user_id === ed)!
+    const grant = await call(
+      'PATCH',
+      `/api/shuls/${slug}/connections/${row.id}`,
+      { scopes: ['notices', 'rules'] },
+      { token: owner },
+    )
+    expect(grant.status).toBe(200)
+    expect(await names(ed)).toContain('create_weekly_event')
+    const held = await tool(ed, 'create_weekly_event', { event: copy })
+    expect(held.data.status).toBe('pending')
+    expect((await schedule(slug)).events.some((e: any) => e.id === 'extra-minyan')).toBe(false)
+    const ok = await call(
+      'POST',
+      `/api/shuls/${slug}/changes/${held.data.changeId}/approve`,
+      undefined,
+      { token: owner },
+    )
+    expect(ok.status).toBe(200)
+    expect((await schedule(slug)).events.some((e: any) => e.id === 'extra-minyan')).toBe(true)
   })
 
   it('keeps an event or a notice off the bulletin', async () => {
@@ -730,19 +793,21 @@ describe('tools', () => {
   it('offers the refuah tools only to a connection that holds the cholim scope', async () => {
     const owner = user('owner')
     const slug = await newShul(owner)
+    const ed = user('ed')
+    await addMember(slug, owner, ed)
     const names = async () =>
-      ((await mcp(await sign({ sub: owner }), 'tools/list')).data.result.tools as any[]).map(
+      ((await mcp(await sign({ sub: ed }), 'tools/list')).data.result.tools as any[]).map(
         (t) => t.name,
       )
     expect(await names()).not.toContain('add_refuah')
-    const denied = await tool(owner, 'add_refuah', { name: 'Moshe ben Sarah' })
+    const denied = await tool(ed, 'add_refuah', { name: 'Moshe ben Sarah' })
     expect(denied.isError).toBe(true)
     expect(denied.data.error.code).toBe('forbidden')
     expect(denied.text).toContain('Assistants & API')
-    expect((await tool(owner, 'list_refuah')).isError).toBe(true)
+    expect((await tool(ed, 'list_refuah')).isError).toBe(true)
     expect((await schedule(slug)).cholim ?? []).toEqual([])
 
-    const [row] = await connections(slug)
+    const row = (await connections(slug)).find((c) => c.user_id === ed)!
     const patch = await call(
       'PATCH',
       `/api/shuls/${slug}/connections/${row.id}`,
@@ -753,9 +818,9 @@ describe('tools', () => {
     expect(await names()).toEqual(
       expect.arrayContaining(['add_refuah', 'remove_refuah', 'list_refuah']),
     )
-    const added = await tool(owner, 'add_refuah', { name: 'Moshe ben Sarah' })
+    const added = await tool(ed, 'add_refuah', { name: 'Moshe ben Sarah' })
     expect(added.text).toContain('Added "Moshe ben Sarah" to the refuah list. Live now.')
-    expect((await tool(owner, 'list_refuah')).text).toContain('Moshe ben Sarah')
-    expect((await tool(owner, 'remove_refuah', { match: 'moshe' })).text).toContain('Removed')
+    expect((await tool(ed, 'list_refuah')).text).toContain('Moshe ben Sarah')
+    expect((await tool(ed, 'remove_refuah', { match: 'moshe' })).text).toContain('Removed')
   })
 })

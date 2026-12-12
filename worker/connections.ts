@@ -16,7 +16,11 @@ export const SCOPES: readonly Scope[] = [
   'yahrzeits',
   'occasions',
   'cholim',
+  'rules',
+  'settings',
 ]
+/** Only an owner may hand these out (and owners always hold them): they change the weekly schedule and the settings. */
+export const OWNER_SCOPES: readonly Scope[] = ['rules', 'settings']
 /** What a new connection may do; refuah names are opt-in. */
 export const DEFAULT_SCOPES: readonly Scope[] = [
   'sponsors',
@@ -215,7 +219,7 @@ export async function createConnection(
   env: Env,
   slug: string,
 ): Promise<Response> {
-  const { user, shul } = await shulAndRole(request, env, slug, 'editor')
+  const { user, shul, role } = await shulAndRole(request, env, slug, 'editor')
   const body = await readJson<Record<string, unknown>>(request, 2048)
   if (!isObject(body)) throw new HttpError(400, 'invalid body')
   const settings = await apiSettings(env, shul.id)
@@ -233,6 +237,11 @@ export async function createConnection(
       ? defaultLabel(purpose, user.name)
       : parseLabel(body.label)
   const scopes = body.scopes === undefined ? [...DEFAULT_SCOPES] : parseScopesInput(body.scopes)
+  if (role !== 'owner' && scopes.some((x) => OWNER_SCOPES.includes(x)))
+    throw new HttpError(
+      403,
+      'only an owner can give a connection access to the weekly schedule or settings',
+    )
   if (body.mode !== undefined && !isMode(body.mode))
     throw new HttpError(400, 'mode must be publish or review')
   const mode = (body.mode as Mode | undefined) ?? settings.defaultMode
@@ -342,6 +351,18 @@ export async function patchConnection(
     throw new HttpError(400, 'nothing to change')
   if (body.mode !== undefined && !isMode(body.mode))
     throw new HttpError(400, 'mode must be publish or review')
+  if (role !== 'owner') {
+    // A member may not hand themself the weekly schedule or the settings, or skip approval: that is the owner's call.
+    const scopes = body.scopes === undefined ? null : parseScopesInput(body.scopes)
+    const had = parseScopes(row.scopes)
+    if (scopes?.some((x) => OWNER_SCOPES.includes(x) && !had.includes(x)))
+      throw new HttpError(
+        403,
+        'only an owner can give a connection access to the weekly schedule or settings',
+      )
+    if (body.mode === 'publish' && row.mode === 'review')
+      throw new HttpError(403, 'only an owner can let a connection publish without approval')
+  }
   const updated = await env.DB.prepare(
     `UPDATE connections SET mode = COALESCE(?3, mode), scopes = COALESCE(?4, scopes), label = COALESCE(?5, label)
      WHERE id = ?1 AND shul_id = ?2 AND revoked_at IS NULL RETURNING *`,
@@ -506,6 +527,9 @@ async function authedOf(
       )
       .run()
   }
+  // An owner can do anything over the assistant: every scope, never held for approval.
+  // (A key an owner made on purpose, say read-only, stays as made.)
+  const owner = row.role === 'owner' && row.kind === 'oauth'
   return {
     connection: {
       id: row.id,
@@ -513,15 +537,15 @@ async function authedOf(
       kind: row.kind,
       purpose: row.purpose,
       label: row.label,
-      scopes: parseScopes(row.scopes),
-      mode: row.mode,
+      scopes: owner ? [...SCOPES] : parseScopes(row.scopes),
+      mode: owner ? 'publish' : row.mode,
       expiresAt: row.expires_at,
     },
     shul: {
       id: row.shul_id,
       slug: row.slug,
       defaultMode: row.api_default_mode,
-      minyanMode: row.api_minyan_mode,
+      minyanMode: owner ? 'publish' : row.api_minyan_mode,
     },
     role: row.role,
   }
@@ -719,6 +743,9 @@ export async function oauthHasScope(
   identity: OAuthIdentity,
   scope: Scope,
 ): Promise<boolean> {
+  // An owner holds every scope, even before the assistant's first call makes its connection.
+  if ((await userShuls(env, identity.userId)).some((s) => s.apiEnabled && s.role === 'owner'))
+    return true
   const { results } = await env.DB.prepare(
     `${ACTIVE_CONNECTION} c.kind = 'oauth' AND c.user_id = ?2 AND c.oauth_client_id = ?3`,
   )

@@ -21,6 +21,8 @@ export interface Bulletin {
   announcementSponsors: string[]
   sponsorships: { label: string; text: string }[]
   times: Timed[]
+  /** "Pre-Mincha Shiur …… no shiur this week": what the bulletin says won't happen. */
+  cancelled: { dates: string[]; label: string; note: string }[]
   yahrzeits: { day: number; month: number; name: string }[]
   cholim: string[]
   news: NewsItem[]
@@ -220,6 +222,7 @@ function paragraphs(lines: Line[]): string[] {
 function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
   const sponsorships: { label: string; lines: string[] }[] = []
   const times: Timed[] = []
+  const cancelled: Bulletin['cancelled'] = []
   let dates: string[] = []
   let weekday = false
   let sponsor: { label: string; lines: string[] } | null = null
@@ -252,6 +255,23 @@ function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
       sponsor.lines.push(text)
       continue
     }
+    /** A weekday line counts for the days it names, else the whole week after that Shabbos. */
+    const on = (name: string) => {
+      if (!weekday) return dates
+      const named = WEEKDAYS.flatMap((w, i) =>
+        name.toLowerCase().includes(w) ? [shift(shabbos, i + 1)] : [],
+      )
+      return named.length ? named : [1, 2, 3, 4, 5].map((i) => shift(shabbos, i))
+    }
+    // "Pre-Mincha Shiur ...... no shiur this week", "Daf Yomi ..... cancelled".
+    const off = text.match(
+      /^(.*?)\s*\.{3,}\s*(.*\b(?:no|none|cancell?ed|not meet|will not|won[’']t)\b.*)$/i,
+    )
+    // A time after the dots ("4:10 pm, no Maariv") is the time, not a cancellation.
+    if (off && off[1] && !/\d:\d\d/.test(off[2])) {
+      cancelled.push({ dates: on(off[1]), label: off[1].replace(/\s*[-–]\s*$/, ''), note: off[2] })
+      continue
+    }
     // "4:21 pm", or a range ("11:30 pm – 5:00 am", "10:30 – 11:00 am"), which counts from its start.
     const timed = text.match(
       /^(.*?)\s*\.{3,}\s*(\d{1,2}):(\d{2})\s*(am|pm)?(?:\s*[-–]\s*\d{1,2}:\d{2}\s*(am|pm))?$/i,
@@ -263,19 +283,12 @@ function parseSchedule(lines: Line[], shabbos: string, warnings: string[]) {
     }
     const [, name, h, m] = timed
     const time = `${String((Number(h) % 12) + (half.toLowerCase() === 'pm' ? 12 : 0)).padStart(2, '0')}:${m}`
-    let on = dates
-    if (weekday) {
-      // The week after that Shabbos: Sunday is the next day.
-      const named = WEEKDAYS.flatMap((w, i) =>
-        name.toLowerCase().includes(w) ? [shift(shabbos, i + 1)] : [],
-      )
-      on = named.length ? named : [1, 2, 3, 4, 5].map((i) => shift(shabbos, i))
-    }
-    times.push({ dates: on, label: name.replace(/\s*[-–]\s*$/, ''), time })
+    times.push({ dates: on(name), label: name.replace(/\s*[-–]\s*$/, ''), time })
   }
   return {
     sponsorships: sponsorships.map((s) => ({ label: s.label, text: unwrap(s.lines) })),
     times,
+    cancelled,
   }
 }
 

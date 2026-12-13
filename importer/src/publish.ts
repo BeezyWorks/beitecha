@@ -1,4 +1,4 @@
-/** Puts up one bulletin's sponsorships and announcements through Beitecha's API, and says what became of each. */
+/** Puts up one bulletin's sponsorships, announcements and cancellations through Beitecha's API, and says what became of each. */
 import { todayIn, type Entry, type Notice, type Operation, type Schedule } from '@beitecha/engine'
 
 import type { Bulletin } from './parse'
@@ -94,7 +94,7 @@ export function report(bulletin: Bulletin, outcome: Outcome): { subject: string;
           ([title, lines]) =>
             `${title} (${lines.length})\n${lines.map((l) => `  - ${l}`).join('\n')}`,
         ),
-      'Yahrzeits, refuah names and times are not imported.',
+      'Yahrzeits, refuah names and times are not imported; only what the bulletin cancels is.',
     ].join('\n\n'),
   }
 }

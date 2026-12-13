@@ -209,6 +209,8 @@ export function plan(
       )
   }
 
+  cancellations(bulletin, schedule, out, propose)
+
   if (!options.announcementsOnly) people(bulletin, start, out, propose)
 
   for (const item of bulletin.news) {
@@ -266,6 +268,45 @@ export function plan(
 
   if (!options.announcementsOnly) out.times = compareTimes(bulletin, start)
   return out
+}
+
+/** Shared words over the longer name's: "Pre-Mincha Shiur" is not "Mincha". */
+const likeness = (a: string, b: string) => {
+  const [x, y] = [words(a), words(b)]
+  if (!x.size || !y.size) return 0
+  return [...x].filter((w) => y.has(w)).length / Math.max(x.size, y.size)
+}
+
+/** "No shiur this week": the event of that name, on that day, is cancelled in Beitecha too. */
+function cancellations(
+  bulletin: Bulletin,
+  schedule: Schedule,
+  out: Plan,
+  propose: (op: Operation, what: string) => void,
+) {
+  if (!bulletin.cancelled.length) return
+  const days = computeDays(schedule, shift(bulletin.from, -1), bulletin.to, { lang: 'en' }).days
+  for (const c of bulletin.cancelled)
+    for (const date of c.dates) {
+      const what = `Cancelled: ${c.label} on ${date} (“${c.note}”)`
+      const scored = (days.find((d) => d.date === date)?.events ?? [])
+        .map((e) => ({ e, score: likeness(e.name, c.label) }))
+        .filter((s) => s.score >= 0.6)
+        .sort((a, b) => b.score - a.score)
+      if (!scored.length) {
+        out.review.push(`${what}: Beitecha has nothing by that name that day`)
+        continue
+      }
+      if (scored[1] && scored[1].score === scored[0].score) {
+        out.review.push(
+          `${what}: more than one event in Beitecha could be it (${scored.map((s) => s.e.name).join(', ')})`,
+        )
+        continue
+      }
+      const { e } = scored[0]
+      if (e.cancelled) out.already.push(what)
+      else propose({ op: 'change.cancel', ref: e.ref }, what)
+    }
 }
 
 /** Yahrzeits and refuah names. */

@@ -17,6 +17,7 @@ const bulletin = (news: string, sponsor = 'Sponsored by the Alephs.'): Bulletin 
   announcementSponsors: ['The Beises upon a new home.'],
   sponsorships: [{ label: 'Main Kiddush', text: sponsor }],
   times: [],
+  cancelled: [],
   yahrzeits: [{ day: 1, month: 10, name: 'Not Imported' }],
   cholim: ['לא מיובא'],
   news: [
@@ -40,6 +41,18 @@ function fake() {
         name: { en: 'Kiddush' },
         kind: 'other',
         rules: [{ when: { tag: 'shabbos' }, time: { clock: '11:00' } }],
+      },
+      {
+        id: 'shiur',
+        name: { en: 'Pre Mincha Shiur' },
+        kind: 'shiur',
+        rules: [{ when: { tag: 'shabbos' }, time: { clock: '15:30' } }],
+      },
+      {
+        id: 'mincha',
+        name: { en: 'Mincha' },
+        kind: 'minyan',
+        rules: [{ when: { tag: 'shabbos' }, time: { clock: '16:10' } }],
       },
     ],
     exceptions: [],
@@ -116,6 +129,31 @@ describe('publishing a bulletin', () => {
       throw new Error('Beitecha: A valid API key is required')
     }
     await expect(publish(api, bulletin('x'), memory())).rejects.toThrow('API key')
+  })
+
+  it('cancels what the bulletin says won’t happen, once', async () => {
+    const { api, now } = fake()
+    const off = {
+      ...bulletin('x'),
+      cancelled: [{ dates: [shabbos], label: 'Pre-Mincha Shiur', note: 'no shiur this week' }],
+    }
+    const out = await publish(api, off, memory())
+    expect(out.added).toContain(`Cancelled: Pre-Mincha Shiur on ${shabbos} (“no shiur this week”)`)
+    expect(now().exceptions).toEqual([
+      expect.objectContaining({ eventId: 'shiur', date: shabbos, type: 'cancel' }),
+    ])
+    const again = await publish(api, off, memory())
+    expect(again.already.join()).toContain('Cancelled: Pre-Mincha Shiur')
+    expect(now().exceptions).toHaveLength(1)
+  })
+
+  it('asks a person when nothing that day goes by that name', async () => {
+    const off = {
+      ...bulletin('x'),
+      cancelled: [{ dates: [shabbos], label: 'Daf Yomi', note: 'cancelled' }],
+    }
+    const out = await publish(fake().api, off, memory())
+    expect(out.skipped.join()).toContain('Beitecha has nothing by that name')
   })
 
   it('ignores a week that is over', async () => {

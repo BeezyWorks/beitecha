@@ -17,7 +17,8 @@ Lists what it would change, including yahrzeits, refuah names and times that dif
 ## On the Pi
 
 A container on roburt (`~/beitecha-bulletin`) checks Gmail every 10 minutes for the week's bulletin (the PDF named
-`*announce*.pdf` from `BULLETIN_FROM`), publishes its sponsorships and announcements, and mails a summary. A
+`*announce*.pdf` from `BULLETIN_FROM`), publishes its sponsorships and announcements, cancels what it says won't happen ("Pre-Mincha Shiur …… no shiur
+this week", matched by name to that day's event), and mails a summary. A
 corrected bulletin updates what the importer itself wrote; a sponsorship or notice someone else entered or edited is
 left alone and reported. Mail that arrived before it was first started is ignored.
 
@@ -32,5 +33,5 @@ Settings:
 - Gmail, for reading and for the summary: the app password in `~/.config/pihole-audit/smtp.env`, shared with the
   Pi-hole audit.
 - `~/beitecha-bulletin/bulletin.env`: `BULLETIN_FROM` (only these senders can publish) and `BULLETIN_API_KEY`.
-- The key: Beitecha > Connect > Create API key, with Sponsorships and Notices, "Post right away", 365 days. Then
+- The key: Beitecha > Connect > Create API key, with Sponsorships, Notices and Changes (without Changes, cancellations are listed under "Not added"), "Post right away", 365 days. Then
   `ssh -t pi@roburt beitecha-bulletin/set-key.sh`. Revoking it stops the importer; it expires after a year.

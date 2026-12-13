@@ -23,6 +23,9 @@ export function beitecha(base: string, slug: string, key: string): Api {
       }
       if (response.ok) return body
       const message = body.error?.message ?? `HTTP ${response.status}`
+      // The key can't do this kind of write (a cancellation needs Changes): this one is left out, the rest go on.
+      if (response.status === 403 && /\bscope\b/.test(message))
+        throw new Refused(`${message}; give the bulletin's API key that scope to have it done`)
       // A bad key, a limit or a server in trouble would fail every write: try the bulletin again later.
       if ([401, 403, 409, 429].includes(response.status) || response.status >= 500)
         throw new Error(`Beitecha: ${message}`)

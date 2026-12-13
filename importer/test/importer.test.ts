@@ -31,6 +31,8 @@ const items = [
   at(36, 555, 'Saturday, December 5th', { bold: true }),
   at(36, 443, 'Shacharit ........................'),
   at(256, 443, '9:00 am'),
+  at(36, 431, 'Pre-Mincha Shiur ............ no shiur this week'),
+  at(36, 419, 'Mincha ............ 4:10 pm, no Maariv'),
   at(36, 362, 'Seudah Shlishit:', { bold: true }),
   at(110, 362, 'Sponsored by the Beis family'),
   at(36, 350, 'in memory of a grandparent.'),
@@ -67,6 +69,9 @@ describe('parse', () => {
     expect(b.times).toEqual([
       { dates: ['2026-12-05'], label: 'Shacharit', time: '09:00' },
       { dates: ['2026-12-07', '2026-12-08'], label: 'Monday, Tuesday', time: '06:30' },
+    ])
+    expect(b.cancelled).toEqual([
+      { dates: ['2026-12-05'], label: 'Pre-Mincha Shiur', note: 'no shiur this week' },
     ])
   })
   it('reads names from both columns, including a wrapped one', () => {

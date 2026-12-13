@@ -111,6 +111,21 @@ describe('turning the API on', () => {
       enabled: false,
       defaultMode: 'review',
       minyanMode: 'review',
+      // An owner's keys may do anything.
+      limits: Object.fromEntries(
+        [
+          'sponsors',
+          'notices',
+          'changes',
+          'events',
+          'yahrzeits',
+          'occasions',
+          'cholim',
+          'minyanim',
+          'shiurim',
+          'settings',
+        ].map((s) => [s, 'direct']),
+      ),
       connections: [],
     })
     expect((await makeKey(slug, owner)).status).toBe(403)
@@ -333,6 +348,12 @@ describe('listing, changing and revoking', () => {
     expect(before).toBe('review')
     expect((await call('PATCH', path, { mode: 'publish' }, editor)).status).toBe(403)
     expect((await call('PATCH', path, { scopes: ['minyanim'] }, editor)).status).toBe(403)
+    // Not even an owner gives a key more than its maker may do: the editor needs minyanim in Team first.
+    expect((await call('PATCH', path, { scopes: ['minyanim'] }, owner)).status).toBe(403)
+    const grants = { minyanim: 'direct', notices: 'direct', cholim: 'direct' }
+    expect(
+      (await call('PUT', `/api/shuls/${slug}/members/${editor}/grants`, { grants }, owner)).status,
+    ).toBe(200)
     expect((await call('PATCH', path, { scopes: ['minyanim'] }, owner)).status).toBe(200)
     await call('PATCH', path, { mode: 'publish' }, owner)
     const own = await call(

@@ -73,6 +73,9 @@ export type ConnectionMode = 'publish' | 'review'
 export type ConnectionPurpose = 'skill' | 'script' | 'other'
 
 /** A key (or chat-app sign-in) that writes to the shul for the member who made it. Never carries the secret. */
+/** Per area: `direct` goes live, `approval` waits for a gabbai; an area left out is not allowed. */
+export type Levels = Partial<Record<Scope, 'direct' | 'approval'>>
+
 export interface Connection {
   id: string
   userId: string
@@ -84,6 +87,10 @@ export interface Connection {
   prefix: string | null
   mode: ConnectionMode
   scopes: Scope[]
+  /** What it may do, per area (an older key's scopes and mode, as levels). */
+  levels: Levels
+  /** The most its maker may give it now; a key is cut to this when it's used. */
+  limits?: Levels
   createdAt: number
   expiresAt: number | null
   revokedAt: number | null
@@ -96,6 +103,8 @@ export interface ConnectionsState {
   enabled: boolean
   defaultMode: ConnectionMode
   minyanMode: ConnectionMode
+  /** The most a key the viewer makes may do. */
+  limits?: Levels
   connections: Connection[]
 }
 
@@ -127,6 +136,7 @@ export interface NewConnection {
   label?: string
   scopes?: Scope[]
   mode?: ConnectionMode
+  levels?: Levels
   expiresInDays?: number
 }
 
@@ -266,7 +276,7 @@ export const api = {
   patchConnection: async (
     slug: string,
     id: string,
-    body: { mode?: ConnectionMode; scopes?: Scope[]; label?: string },
+    body: { mode?: ConnectionMode; scopes?: Scope[]; levels?: Levels; label?: string },
   ) =>
     (
       await request<{ connection: Connection }>(`/api/shuls/${slug}/connections/${id}`, {

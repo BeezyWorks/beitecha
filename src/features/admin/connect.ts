@@ -7,7 +7,7 @@ import {
   type Scope,
 } from '@beitecha/engine'
 
-import type { Connection, ConnectionMode } from '@/lib/api'
+import type { Connection, ConnectionMode, Levels } from '@/lib/api'
 
 // Pure helpers for the admin's "Connect" sections: wording for operations, scopes and times.
 
@@ -367,6 +367,30 @@ export const GRANT_AREAS: { scope: Scope; label: string }[] = [
   { scope: 'occasions', label: SCOPE_LABELS.occasions },
   { scope: 'cholim', label: SCOPE_LABELS.cholim },
 ]
+
+/** The levels a new key starts with: the usual areas at the shul's default, as far as its maker may go. */
+export function startingLevels(mode: ConnectionMode, limits: Levels): Levels {
+  const want = mode === 'publish' ? 'direct' : 'approval'
+  const out: Levels = {}
+  for (const s of DEFAULT_SCOPES) {
+    const most = limits[s]
+    if (most) out[s] = most === 'approval' ? 'approval' : want
+  }
+  return out
+}
+
+/** "Right away: Notices, Sponsorships · After approval: Shiurim and programs" */
+export function levelsText(levels: Levels): string {
+  const of = (level: 'direct' | 'approval') =>
+    GRANT_AREAS.filter((a) => levels[a.scope] === level).map((a) => a.label)
+  const parts = [
+    ['Right away', of('direct')],
+    ['After approval', of('approval')],
+  ].filter(([, names]) => names.length) as [string, string[]][]
+  return parts.length
+    ? parts.map(([t, names]) => `${t}: ${names.join(', ')}`).join(' · ')
+    : 'Nothing'
+}
 
 /** A member's stored grants, as area → level (areas left out are "none"). */
 export function grantsOf(json: string | null | undefined): Record<string, GrantLevel> {

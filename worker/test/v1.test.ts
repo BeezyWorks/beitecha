@@ -751,7 +751,8 @@ describe('applied or pending', () => {
         .run()
     for (let i = 0; i < DAILY_WRITES - 1; i++) await insert(f.keyId, 'applied', Date.now(), i)
     expect(
-      (await send(f, { op: 'notice.create', kind: 'announcement', text: 'The last one' })).data.status,
+      (await send(f, { op: 'notice.create', kind: 'announcement', text: 'The last one' })).data
+        .status,
     ).toBe('applied')
     const over = await send(f, { op: 'notice.create', kind: 'announcement', text: 'One too many' })
     expect(over.status).toBe(429)
@@ -1129,5 +1130,131 @@ describe('writing while the admin saves', () => {
     expect(stale.status).toBe(409)
     expect(stale.data.schedule.notices).toHaveLength(2)
     expect((await schedule(f.slug)).notices).toHaveLength(2)
+  })
+})
+
+describe("a key's own areas", () => {
+  /** An editor on a fresh shul, with the areas the owner grants them in Team. */
+  async function editor(grants: Record<string, string>) {
+    const { slug, owner } = await newShul()
+    const ed = user('ed')
+    const invite = await call(
+      'POST',
+      `/api/shuls/${slug}/invites`,
+      { role: 'editor' },
+      { token: owner },
+    )
+    expect(
+      (await call('POST', `/api/invites/${invite.data.token}`, undefined, { token: ed })).status,
+    ).toBe(200)
+    const set = (g: Record<string, string>) =>
+      call('PUT', `/api/shuls/${slug}/members/${ed}/grants`, { grants: g }, { token: owner })
+    expect((await set(grants)).status).toBe(200)
+    await adminEdit(slug, owner, (s) => {
+      s.events.push({
+        id: 'pre',
+        name: { en: 'Pre Mincha Shiur' },
+        kind: 'shiur',
+        rules: [{ when: { weekday: [0, 1, 2, 3, 4, 5, 6] }, time: { clock: '15:30' } }],
+      })
+    })
+    return { slug, owner, ed, set }
+  }
+  const create = (slug: string, token: string, levels: Record<string, string>) =>
+    call(
+      'POST',
+      `/api/shuls/${slug}/connections`,
+      { purpose: 'script', label: 'K', levels },
+      { token },
+    )
+
+  it('takes levels per area, and never more than its maker may do', async () => {
+    const { slug, ed } = await editor({ shiurim: 'approval', notices: 'direct' })
+    expect((await create(slug, ed, { shiurim: 'direct' })).status).toBe(403)
+    expect((await create(slug, ed, { minyanim: 'approval' })).status).toBe(403)
+    const ok = await create(slug, ed, { shiurim: 'approval', notices: 'direct' })
+    expect(ok.status).toBe(201)
+    expect(ok.data.connection).toMatchObject({
+      levels: { shiurim: 'approval', notices: 'direct' },
+      scopes: ['notices', 'shiurim'],
+      mode: 'review',
+    })
+    const list = await call('GET', `/api/shuls/${slug}/connections`, undefined, { token: ed })
+    expect(list.data.limits).toEqual({ shiurim: 'approval', notices: 'direct' })
+    const id = ok.data.connection.id
+    expect(
+      (
+        await call(
+          'PATCH',
+          `/api/shuls/${slug}/connections/${id}`,
+          { levels: { shiurim: 'direct' } },
+          { token: ed },
+        )
+      ).status,
+    ).toBe(403)
+  })
+
+  it('holds or applies each area at its level, and shrinks when its maker is narrowed', async () => {
+    const { slug, ed, set } = await editor({ shiurim: 'approval', notices: 'direct' })
+    const made = await create(slug, ed, { shiurim: 'approval', notices: 'direct' })
+    const f = { slug, key: made.data.key as string }
+    const cancel = await send(f, { op: 'change.cancel', ref: `pre@${later(2)}` })
+    expect(cancel.data.status).toBe('pending')
+    const notice = await send(f, {
+      op: 'notice.create',
+      kind: 'announcement',
+      text: 'Hi',
+      from: today(),
+      to: later(3),
+    })
+    expect(notice.data.status).toBe('applied')
+    // The owner takes shiurim away: the key loses it too.
+    expect((await set({ notices: 'direct' })).status).toBe(200)
+    const again = await send(f, { op: 'change.cancel', ref: `pre@${later(3)}` })
+    expect(again.status).toBe(403)
+  })
+
+  it("lets an owner's key read and change the weekly schedule", async () => {
+    const { slug, owner } = await newShul()
+    const made = await create(slug, owner, {
+      minyanim: 'direct',
+      shiurim: 'direct',
+      settings: 'direct',
+    })
+    const f = { slug, key: made.data.key as string }
+    const add = await send(f, {
+      op: 'rule.create',
+      event: {
+        id: 'daf',
+        name: { en: 'Daf Yomi' },
+        kind: 'shiur',
+        rules: [{ when: { weekday: [0, 1, 2, 3, 4, 5, 6] }, time: { clock: '20:00' } }],
+      },
+    })
+    expect(add.data).toMatchObject({ status: 'applied' })
+    const read = await call('GET', `/v1/shuls/${slug}/schedule`, undefined, { token: f.key })
+    expect(read.status).toBe(200)
+    expect(read.data.events.map((e: { id: string }) => e.id)).toContain('daf')
+    const one = await call('GET', `/v1/shuls/${slug}/schedule?part=event&id=daf`, undefined, {
+      token: f.key,
+    })
+    expect(one.data.event.rules[0].time).toEqual({ clock: '20:00' })
+    const settings = await call('GET', `/v1/shuls/${slug}/schedule?part=settings`, undefined, {
+      token: f.key,
+    })
+    expect(settings.data.settings.location.timeZone).toBe(TZ)
+    const retime = await send(f, {
+      op: 'rule.update',
+      id: 'daf',
+      patch: { rules: [{ when: { weekday: [0, 1, 2, 3, 4, 5, 6] }, time: { clock: '20:30' } }] },
+    })
+    expect(retime.data.status).toBe('applied')
+
+    // A key without those areas can't read them.
+    const narrow = await create(slug, owner, { notices: 'direct' })
+    const denied = await call('GET', `/v1/shuls/${slug}/schedule`, undefined, {
+      token: narrow.data.key,
+    })
+    expect(denied.status).toBe(403)
   })
 })

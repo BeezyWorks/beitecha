@@ -33,5 +33,6 @@ Settings:
 - Gmail, for reading and for the summary: the app password in `~/.config/pihole-audit/smtp.env`, shared with the
   Pi-hole audit.
 - `~/beitecha-bulletin/bulletin.env`: `BULLETIN_FROM` (only these senders can publish) and `BULLETIN_API_KEY`.
-- The key: Beitecha > Connect > Create API key, with Sponsorships, Notices and Changes (without Changes, cancellations are listed under "Not added"), "Post right away", 365 days. Then
-  `ssh -t pi@roburt beitecha-bulletin/set-key.sh`. Revoking it stops the importer; it expires after a year.
+- The key: Beitecha > Connect > Create API key, with Sponsorships and Notices "Right away", Shiurim and programs (and
+  Minyanim, for a cancelled minyan) for the cancellations (without them, they are listed under "Not added"), 365 days.
+  Then `ssh -t pi@roburt beitecha-bulletin/set-key.sh`. Revoking it stops the importer; it expires after a year.

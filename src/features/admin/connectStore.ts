@@ -7,6 +7,7 @@ import {
   type ChangeView,
   type Connection,
   type ConnectionMode,
+  type Levels,
   type NewConnection,
 } from '@/lib/api'
 import { sentence } from './connect'
@@ -29,6 +30,8 @@ interface ConnectState {
   defaultMode: ConnectionMode
   /** Whether a one-off change to a minyan's time or existence waits for a gabbai. */
   minyanMode: ConnectionMode
+  /** The most a key the gabbai makes may do. */
+  limits: Levels
   connections: Connection[]
   changes: ChangeView[]
   error: string | null
@@ -44,7 +47,7 @@ interface ConnectState {
   create: (body: NewConnection) => Promise<{ connection: Connection; key: string } | null>
   patch: (
     id: string,
-    body: { mode?: ConnectionMode; scopes?: Scope[]; label?: string },
+    body: { mode?: ConnectionMode; scopes?: Scope[]; levels?: Levels; label?: string },
   ) => Promise<void>
   revoke: (id: string) => Promise<void>
   revokeAll: () => Promise<void>
@@ -67,6 +70,7 @@ export const useConnect = create<ConnectState>((set, get) => {
       enabled: state.enabled,
       defaultMode: state.defaultMode,
       minyanMode: state.minyanMode,
+      limits: state.limits ?? {},
       connections: state.connections,
     })
   }
@@ -79,6 +83,7 @@ export const useConnect = create<ConnectState>((set, get) => {
     enabled: false,
     defaultMode: 'review',
     minyanMode: 'review',
+    limits: {},
     connections: [],
     changes: [],
     error: null,
@@ -97,6 +102,7 @@ export const useConnect = create<ConnectState>((set, get) => {
           ready: true,
           enabled: state.enabled,
           defaultMode: state.defaultMode,
+          limits: state.limits ?? {},
           connections: state.connections,
           changes,
         })

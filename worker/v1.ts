@@ -17,9 +17,11 @@ import {
   todayIn,
   type ComputeDaysOptions,
   type DateString,
+  type EventDef,
   type Notice,
   type PublicEvent,
   type Schedule,
+  type Scope,
 } from '@beitecha/engine'
 
 import { listOwnChanges, undoOwnChange } from './changes'
@@ -362,6 +364,61 @@ const elMaleh: Handler = async (request, env, [slug], url) => {
 }
 
 // ---------------------------------------------------------------------------
+// The weekly schedule as stored (the MCP's get_schedule, and a key's GET /schedule)
+
+export type SchedulePart =
+  | { revision: number; settings: Schedule['settings'] }
+  | { revision: number; event: EventDef }
+  | { revision: number; events: EventDef[] }
+
+/**
+ * The weekly events (`part` "events", the default), one of them ("event" with `id`) or the settings, for a connection
+ * with those areas. Someone trusted with only one kind of event sees only that kind; events an assistant added as a
+ * one-time thing aren't weekly and stay out.
+ */
+export async function schedulePart(
+  env: Env,
+  shulId: string,
+  scopes: readonly Scope[],
+  part: string = 'events',
+  id?: string,
+): Promise<SchedulePart> {
+  if (!['events', 'settings', 'event'].includes(part))
+    throw new ApiError(400, 'invalid', 'part must be events, settings or event')
+  const allowed: Scope[] = part === 'settings' ? ['settings'] : ['minyanim', 'shiurim']
+  if (!allowed.some((x) => scopes.includes(x)))
+    throw new ApiError(403, 'forbidden', `This connection can't use the ${allowed[0]} scope`)
+  const row = await env.DB.prepare('SELECT * FROM shuls WHERE id = ?').bind(shulId).first<ShulRow>()
+  if (!row) throw notFound()
+  const { schedule, revision } = shulRecord(row)
+  if (part === 'settings') return { revision, settings: schedule.settings }
+  const sees = (e: EventDef) => scopes.includes(e.kind === 'tefila' ? 'minyanim' : 'shiurim')
+  if (part === 'event') {
+    const ev = schedule.events.find((e) => e.id === id && sees(e))
+    if (!ev) throw new ApiError(404, 'not_found', `No weekly event "${String(id)}"`)
+    return { revision, event: ev }
+  }
+  return {
+    revision,
+    events: schedule.events.filter((e) => !(e as { origin?: unknown }).origin && sees(e)),
+  }
+}
+
+async function weekly(request: Request, env: Env, [slug]: string[], url: URL): Promise<Response> {
+  const { connection, shul } = await requireConnection(request, env, slug)
+  const p = url.searchParams
+  return Response.json(
+    await schedulePart(
+      env,
+      shul.id,
+      connection.scopes,
+      p.get('part') ?? undefined,
+      p.get('id') ?? undefined,
+    ),
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Router
 
 type Handler = (request: Request, env: Env, params: string[], url: URL) => Promise<Response>
@@ -377,6 +434,7 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['GET', /^\/v1\/shuls\/([^/]+)\/upcoming$/, upcoming],
   ['GET', /^\/v1\/shuls\/([^/]+)\/cholim$/, cholim],
   ['GET', /^\/v1\/shuls\/([^/]+)\/el-maleh$/, elMaleh],
+  ['GET', /^\/v1\/shuls\/([^/]+)\/schedule$/, weekly],
   [
     'GET',
     /^\/v1\/shuls\/([^/]+)\/changes$/,

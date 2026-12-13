@@ -46,6 +46,10 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   With `minyanim: direct` a minyan's time changes skip the shul's `minyanMode`; people with grants skip the daily allowance of
   edits to others' items. A member without grants has the connection's own scopes and mode (the older behavior). A member can't
   widen their own access to `minyanim`/`shiurim`/`settings` or lift `review`. No super-admin role: owners are the top.
+  **API keys do everything the MCP does** (`/v1/.../operations` for every write, `GET /v1/.../schedule` for
+  `get_schedule`, `/changes` for `list_pending`) and take the same per-area `levels` (`connections.levels`; the Connect
+  screen's picker), **never more than their maker may do now**: checked when made or edited, and cut again on each use
+  (`keyAccess`), so narrowing a person in Team narrows their keys. Older keys keep `scopes` + one `mode`.
 - **Worker (`worker/`).** Plain router in `index.ts`; handlers in `shuls.ts`. D1 tables in `migrations/`. Writes use a
   revision check in one SQL statement (409 with the current record, like the accounts service's `app_data`). Auth: the
   app sends the Baderech bearer token, the worker checks it with `GET /api/auth/get-session` on the accounts Worker

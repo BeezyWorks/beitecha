@@ -5,14 +5,17 @@ import React, { useState } from 'react'
 import { confirmAction } from '@/components/confirm'
 import { Field } from '@/components/Field'
 import { Segments } from '@/components/Segments'
+import { Select } from '@/components/Select'
 import { API_URL, SITE_URL } from '@/lib/config'
-import type { Connection, ConnectionMode, ConnectionPurpose } from '@/lib/api'
+import type { Connection, ConnectionMode, ConnectionPurpose, Levels } from '@/lib/api'
 import { copy } from './aiClipboard'
 import {
   ALL_SCOPES,
-  DEFAULT_SCOPES,
   expiryState,
   expiryText,
+  GRANT_AREAS,
+  type GrantLevel,
+  levelsText,
   MODE_LABELS,
   newConnectionNote,
   newConnectionsByOthers,
@@ -20,6 +23,7 @@ import {
   relativeTime,
   SCOPE_LABELS,
   scopeList,
+  startingLevels,
 } from './connect'
 import { useConnect } from './connectStore'
 import { SectionPage } from './SectionPage'
@@ -62,6 +66,67 @@ function ScopePicker({ value, onChange }: { value: Scope[]; onChange: (s: Scope[
           />
         </Stack>
       ))}
+    </Stack>
+  )
+}
+
+const LEVELS: { value: GrantLevel; label: string }[] = [
+  { value: 'none', label: 'Not allowed' },
+  { value: 'approval', label: 'After a gabbai approves' },
+  { value: 'direct', label: 'Right away' },
+]
+
+/** Each area at the lower of the two, as the server cuts a key to its maker's limits. */
+const capped = (levels: Levels, limits: Levels): Levels =>
+  Object.fromEntries(
+    GRANT_AREAS.flatMap(({ scope }) => {
+      const a = levels[scope]
+      const b = limits[scope]
+      if (!a || !b) return []
+      return [[scope, a === 'direct' && b === 'direct' ? 'direct' : 'approval']]
+    }),
+  )
+
+const anyDirect = (levels: Levels) => Object.values(levels).includes('direct')
+
+/** What a key may do, area by area, as Team sets a person's assistant; only as far as its maker may go. */
+function LevelPicker({
+  value,
+  limits,
+  onChange,
+}: {
+  value: Levels
+  limits: Levels
+  onChange: (l: Levels) => void
+}) {
+  const areas = GRANT_AREAS.filter((a) => limits[a.scope])
+  return (
+    <Stack gap="xs">
+      {areas.map((a) => (
+        <Stack key={a.scope} direction="row" align="center" gap="sm" wrap>
+          <Stack grow width={0} gap="none">
+            <Text variant="body">{a.label}</Text>
+          </Stack>
+          <Select
+            value={value[a.scope] ?? 'none'}
+            options={
+              limits[a.scope] === 'direct' ? LEVELS : LEVELS.filter((l) => l.value !== 'direct')
+            }
+            accessibilityLabel={a.label}
+            onChange={(level) => {
+              const next = { ...value }
+              if (level === 'none') delete next[a.scope]
+              else next[a.scope] = level
+              onChange(next)
+            }}
+          />
+        </Stack>
+      ))}
+      {areas.length < GRANT_AREAS.length && (
+        <Text variant="caption" color={SemanticColor.TextSecondary}>
+          A key can’t do more than the person who made it may, so other areas aren’t offered.
+        </Text>
+      )}
     </Stack>
   )
 }
@@ -193,11 +258,10 @@ function CreateKeyForm({
   onCreated: (r: { key: string; label: string }) => void
   onCancel: () => void
 }) {
-  const { defaultMode, create } = useConnect()
+  const { defaultMode, limits, create } = useConnect()
   const [label, setLabel] = useState('')
   const [purpose, setPurpose] = useState<Exclude<ConnectionPurpose, 'skill'>>('script')
-  const [scopes, setScopes] = useState<Scope[]>(DEFAULT_SCOPES)
-  const [mode, setMode] = useState<ConnectionMode>(defaultMode)
+  const [levels, setLevels] = useState<Levels>(() => startingLevels(defaultMode, limits))
   const [days, setDays] = useState<'30' | '90' | '180' | '365'>('90')
   const [busy, setBusy] = useState(false)
   const go = async () => {
@@ -205,8 +269,7 @@ function CreateKeyForm({
     const res = await create({
       purpose,
       ...(label.trim() && { label: label.trim() }),
-      scopes,
-      mode,
+      levels,
       expiresInDays: Number(days),
     })
     setBusy(false)
@@ -236,16 +299,10 @@ function CreateKeyForm({
       />
       <Stack gap="xs">
         <Text variant="label" color={SemanticColor.TextSecondary}>
-          It may change
+          What it may change
         </Text>
-        <ScopePicker value={scopes} onChange={setScopes} />
-      </Stack>
-      <Stack gap="xs">
-        <Text variant="label" color={SemanticColor.TextSecondary}>
-          Its changes
-        </Text>
-        <Segments<ConnectionMode> options={MODES} value={mode} onChange={setMode} />
-        {mode === 'publish' && (
+        <LevelPicker value={levels} limits={limits} onChange={setLevels} />
+        {anyDirect(levels) && (
           <Text variant="caption" color={SemanticColor.TextDanger}>
             {PUBLISH_WARNING}
           </Text>
@@ -261,7 +318,7 @@ function CreateKeyForm({
         <Button
           title="Create key"
           loading={busy}
-          disabled={busy || scopes.length === 0}
+          disabled={busy || Object.keys(levels).length === 0}
           onPress={go}
         />
         <Button variant="ghost" title="Cancel" onPress={onCancel} />
@@ -275,13 +332,19 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState(c.label)
   const [scopes, setScopes] = useState<Scope[]>(c.scopes)
+  const [levels, setLevels] = useState<Levels>(c.levels)
+  const isKey = c.kind === 'key'
+  // What it can really do: a key is cut to what its maker may do now.
+  const effective = isKey && c.limits ? capped(c.levels, c.limits) : c.levels
+  const cut = isKey && levelsText(effective) !== levelsText(c.levels)
+  const mixed = isKey && new Set(Object.values(effective)).size > 1
   const now = Date.now()
   const expiry = expiryState(c.expiresAt, now)
   const revoked = c.revokedAt !== null
   const save = async () => {
     await patch(c.id, {
       ...(label.trim() && label.trim() !== c.label && { label: label.trim() }),
-      scopes,
+      ...(isKey ? { levels } : { scopes }),
     })
     setEditing(false)
   }
@@ -300,11 +363,19 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
           <Badge label="Revoked" tone="neutral" />
         ) : expiry.state === 'expired' ? (
           <Badge label="Expired" tone="neutral" />
+        ) : mixed ? (
+          <Badge label="Per area" tone="neutral" />
         ) : (
           <Badge label={MODE_LABELS[c.mode]} tone={c.mode === 'publish' ? 'accent' : 'success'} />
         )}
       </Stack>
-      <Text variant="body">{scopeList(c.scopes)}</Text>
+      <Text variant="body">{isKey ? levelsText(effective) : scopeList(c.scopes)}</Text>
+      {cut && (
+        <Text variant="caption" color={SemanticColor.TextSecondary}>
+          Cut to what {c.mine ? 'you' : (c.userName ?? 'its maker')} may do now. Set it as{' '}
+          {levelsText(c.levels)}.
+        </Text>
+      )}
       <Stack direction="row" gap="md" wrap>
         <Text variant="caption" color={SemanticColor.TextSecondary}>
           Last used {relativeTime(c.lastUsedAt, now)}
@@ -328,22 +399,38 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
       </Stack>
       {!revoked && canManage && (
         <Stack gap="sm">
-          <Segments<ConnectionMode>
-            options={MODES}
-            value={c.mode}
-            onChange={(mode) => {
-              if (mode === 'publish' && !confirmAction(`${PUBLISH_WARNING}\n\nPost right away?`))
-                return
-              void patch(c.id, { mode })
-            }}
-            accessibilityLabel={`Mode of ${c.label}`}
-          />
+          {!isKey && (
+            <Segments<ConnectionMode>
+              options={MODES}
+              value={c.mode}
+              onChange={(mode) => {
+                if (mode === 'publish' && !confirmAction(`${PUBLISH_WARNING}\n\nPost right away?`))
+                  return
+                void patch(c.id, { mode })
+              }}
+              accessibilityLabel={`Mode of ${c.label}`}
+            />
+          )}
           {editing ? (
             <Stack gap="sm">
               <Field label="Name" value={label} onChangeText={(t) => setLabel(t.slice(0, 60))} />
-              <ScopePicker value={scopes} onChange={setScopes} />
+              {isKey ? (
+                <LevelPicker value={levels} limits={c.limits ?? {}} onChange={setLevels} />
+              ) : (
+                <ScopePicker value={scopes} onChange={setScopes} />
+              )}
+              {isKey && anyDirect(levels) && !anyDirect(c.levels) && (
+                <Text variant="caption" color={SemanticColor.TextDanger}>
+                  {PUBLISH_WARNING}
+                </Text>
+              )}
               <Stack direction="row" gap="sm">
-                <Button size="sm" title="Save" disabled={scopes.length === 0} onPress={save} />
+                <Button
+                  size="sm"
+                  title="Save"
+                  disabled={isKey ? Object.keys(levels).length === 0 : scopes.length === 0}
+                  onPress={save}
+                />
                 <Button
                   size="sm"
                   variant="ghost"
@@ -361,6 +448,8 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
                 onPress={() => {
                   setLabel(c.label)
                   setScopes(c.scopes)
+                  // Start from what it can really do, so saving doesn't ask for more than its maker may.
+                  setLevels(effective)
                   setEditing(true)
                 }}
               />

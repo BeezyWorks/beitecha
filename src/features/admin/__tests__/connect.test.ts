@@ -7,8 +7,10 @@ import {
   expiryText,
   newConnectionsByOthers,
   relativeTime,
+  levelsText,
   scopeList,
   sentence,
+  startingLevels,
   sinceDate,
   sinceTime,
 } from '../connect'
@@ -176,6 +178,7 @@ describe('connections', () => {
     prefix: 'bk_sec_abcd',
     mode: 'review',
     scopes: ['sponsors'],
+    levels: { sponsors: 'approval' },
     createdAt: now - 2 * D,
     expiresAt: now + 90 * D,
     revokedAt: null,
@@ -200,6 +203,22 @@ describe('connections', () => {
       'Sponsorships, Birthdays & anniversaries, Refuah shleimah',
     )
     expect(scopeList([])).toBe('Nothing')
+  })
+
+  it('says a key’s levels in plain words', () => {
+    expect(levelsText({ notices: 'direct', shiurim: 'approval', sponsors: 'direct' })).toBe(
+      'Right away: Sponsorships, Notices · After approval: Shiurim and programs (weekly, one-time changes)',
+    )
+    expect(levelsText({})).toBe('Nothing')
+  })
+
+  it('starts a new key at the shul’s default, as far as its maker may go', () => {
+    expect(
+      startingLevels('publish', { notices: 'direct', sponsors: 'approval', minyanim: 'direct' }),
+    ).toEqual({
+      sponsors: 'approval',
+      notices: 'direct',
+    })
   })
 
   it('capitalises the server’s message', () => {

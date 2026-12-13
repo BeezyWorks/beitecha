@@ -15,7 +15,7 @@ import type { Env } from './env'
 import { ApiError } from './http'
 import { challenge, protectedResourceMetadata, TokenError, verifyAccessToken } from './oauth'
 import { shulRecord, type ShulRow } from './shuls'
-import { elMalehAnswer, handleV1 } from './v1'
+import { elMalehAnswer, handleV1, schedulePart } from './v1'
 import { writeOperation, type WriteOutcome } from './v1write'
 
 // ---------------------------------------------------------------------------
@@ -570,40 +570,25 @@ const TOOLS: Tool[] = [
     async run(ctx, a) {
       const auth = await ctx.connect(a.shul)
       const part = typeof a.part === 'string' ? a.part : 'events'
-      const allowed = part === 'settings' ? ['settings'] : ['minyanim', 'shiurim']
-      if (!allowed.some((x) => auth.connection.scopes.includes(x as Scope)))
-        throw forbidden(allowed[0])
-      const row = await ctx.env.DB.prepare('SELECT * FROM shuls WHERE id = ?')
-        .bind(auth.shul.id)
-        .first<ShulRow>()
-      if (!row) throw new ApiError(404, 'not_found', 'No such shul')
-      const { schedule, revision } = shulRecord(row)
-      if (part === 'settings')
-        return {
-          text: JSON.stringify(schedule.settings),
-          data: { revision, settings: schedule.settings },
-        }
-      if (part === 'event') {
-        const ev = schedule.events.find(
-          (e) =>
-            e.id === a.id &&
-            auth.connection.scopes.includes(e.kind === 'tefila' ? 'minyanim' : 'shiurim'),
-        )
-        if (!ev) throw new ApiError(404, 'not_found', `No weekly event "${String(a.id)}"`)
-        return { text: JSON.stringify(ev), data: { revision, event: ev } }
-      }
-      // Someone trusted with only one kind sees only that kind.
-      const seeMinyanim = auth.connection.scopes.includes('minyanim')
-      const seeShiurim = auth.connection.scopes.includes('shiurim')
-      const events = schedule.events.filter(
-        (e) =>
-          !(e as { origin?: unknown }).origin && (e.kind === 'tefila' ? seeMinyanim : seeShiurim),
-      )
+      const got = await schedulePart(
+        ctx.env,
+        auth.shul.id,
+        auth.connection.scopes,
+        part,
+        typeof a.id === 'string' ? a.id : undefined,
+      ).catch((e) => {
+        // Worded for the assistant, as the other tools are.
+        if (e instanceof ApiError && e.status === 403)
+          throw forbidden(part === 'settings' ? 'settings' : 'minyanim')
+        throw e
+      })
+      if ('settings' in got) return { text: JSON.stringify(got.settings), data: got }
+      if ('event' in got) return { text: JSON.stringify(got.event), data: got }
       return {
-        text: events
+        text: got.events
           .map((e) => `${e.id}: ${localized(e.name)} (${e.kind}) ${JSON.stringify(e.rules)}`)
           .join('\n'),
-        data: { revision, events },
+        data: got,
       }
     },
   },

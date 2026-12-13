@@ -172,6 +172,19 @@ revision check, retry on conflict (at most 3 times). A connection can never repl
 - **Errors**: `{ error: { code, message, details? } }` with stable codes. An unknown shul, a shul with the API off and
   a slug that doesn't match the connection's shul all return the **same 404**.
 
+### Since then: the weekly schedule, settings and per-area keys
+
+- `minyanim`, `shiurim` and `settings` (owner-granted) add `rule.create/update/delete` (by the event's kind) and
+  `settings.update` to `/operations`, and `GET /v1/shuls/:slug/schedule?part=events|event|settings[&id=]` reads them as
+  stored (the MCP's `get_schedule`). `GET /changes?status=pending` is the MCP's `list_pending`.
+- A key can be given **levels** instead of `scopes` + `mode`: `{ area: 'direct' | 'approval' }`, the same shape an
+  owner sets for a person's assistant in Team (`members.mcp_grants`), read the same way (a one-time change needs the
+  event's own area, `minyanim` or `shiurim`, not `changes`). Stored in `connections.levels` (migration 0007); older
+  keys keep `scopes` and `mode`.
+- **A key never does more than its maker may do, now** (`makerLimits`, `capLevels`): an owner anything; someone with
+  Team grants those; anyone else every area but `minyanim`, `shiurim` and `settings`. Asking for more when creating or
+  editing a key is a 403, and a key is cut again on every use, so narrowing a person in Team narrows their keys.
+
 ## 8. Review and undo
 
 Each connection has `mode: 'publish' | 'review'`. The owner picks the shul's default for new connections when turning

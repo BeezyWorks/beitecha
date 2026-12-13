@@ -57,6 +57,55 @@ export function grantsInput(v: unknown): Grants | null {
   }
   return out
 }
+const LEVEL_RANK: Record<Level, number> = { approval: 1, direct: 2 }
+const levelOfMode = (mode: Mode): Level => (mode === 'publish' ? 'direct' : 'approval')
+
+/**
+ * The most a member's keys may do, area by area: an owner everything, right away; someone an owner chose areas for
+ * (Team), those; anyone else every area but the weekly schedule and settings, as before there were limits.
+ */
+export function makerLimits(
+  role: Role,
+  grantsJson: string | null | undefined,
+  defaultMode: Mode,
+): Grants {
+  if (role === 'owner') return Object.fromEntries(SCOPES.map((s) => [s, 'direct'])) as Grants
+  const grants = parseGrants(grantsJson)
+  if (grants) return grants
+  void defaultMode
+  return Object.fromEntries(
+    SCOPES.filter((s) => !OWNER_SCOPES.includes(s)).map((s) => [s, 'direct']),
+  ) as Grants
+}
+
+/** Each area at the lower of the two; an area either one leaves out is out. */
+export function capLevels(levels: Grants, limits: Grants): Grants {
+  const out: Grants = {}
+  for (const scope of SCOPES) {
+    const a = levels[scope]
+    const b = limits[scope]
+    if (a && b) out[scope] = LEVEL_RANK[a] <= LEVEL_RANK[b] ? a : b
+  }
+  return out
+}
+
+/** The areas where `levels` asks for more than `limits` allows. */
+export function beyond(levels: Grants, limits: Grants): Scope[] {
+  return SCOPES.filter((s) => {
+    const a = levels[s]
+    const b = limits[s]
+    return a && (!b || LEVEL_RANK[a] > LEVEL_RANK[b])
+  })
+}
+
+/** An older key's scopes and mode, as levels. */
+const levelsOf = (scopes: Scope[], mode: Mode): Grants =>
+  Object.fromEntries(scopes.map((s) => [s, levelOfMode(mode)])) as Grants
+/** "Post right away" only when every area goes live. */
+const modeOfLevels = (levels: Grants): Mode =>
+  Object.values(levels).every((l) => l === 'direct') ? 'publish' : 'review'
+const scopesOfLevels = (levels: Grants): Scope[] => SCOPES.filter((s) => levels[s])
+
 /** What a new connection may do; refuah names are opt-in. */
 export const DEFAULT_SCOPES: readonly Scope[] = [
   'sponsors',
@@ -112,6 +161,8 @@ interface ConnectionRow {
   prefix: string | null
   scopes: string
   mode: Mode
+  /** A key's own levels, per area (`Grants` as JSON); null on older keys, which have `scopes` and `mode`. */
+  levels: string | null
   created_at: number
   expires_at: number | null
   revoked_at: number | null
@@ -129,8 +180,24 @@ const parseScopes = (text: string): Scope[] => {
   }
 }
 
-/** A connection as the admin sees it. Never the hash. */
-const connectionView = (row: ConnectionRow & { user_name?: string | null }, viewer: string) => ({
+/** A key's levels as stored, or its older scopes and mode as levels. */
+const storedLevels = (row: Pick<ConnectionRow, 'levels' | 'scopes' | 'mode'>): Grants =>
+  parseGrants(row.levels) ?? levelsOf(parseScopes(row.scopes), row.mode)
+
+const refuseBeyond = (areas: Scope[]) => {
+  if (areas.length)
+    throw new HttpError(
+      403,
+      `a key can't do more than the person who made it may: ${areas.join(', ')}`,
+    )
+}
+
+/** A connection as the admin sees it. Never the hash. `limits` is the most its maker may give it. */
+const connectionView = (
+  row: ConnectionRow & { user_name?: string | null },
+  viewer: string,
+  limits?: Grants,
+) => ({
   id: row.id,
   userId: row.user_id,
   userName: row.user_name ?? null,
@@ -141,6 +208,8 @@ const connectionView = (row: ConnectionRow & { user_name?: string | null }, view
   prefix: row.prefix,
   mode: row.mode,
   scopes: parseScopes(row.scopes),
+  levels: storedLevels(row),
+  ...(limits && { limits }),
   createdAt: row.created_at,
   expiresAt: row.expires_at,
   revokedAt: row.revoked_at,
@@ -198,15 +267,30 @@ const apiSettings = async (env: Env, shulId: string) => {
 export async function listConnections(request: Request, env: Env, slug: string): Promise<Response> {
   const { user, shul, role } = await shulAndRole(request, env, slug, 'editor')
   const { results } = await env.DB.prepare(
-    `SELECT c.*, m.name AS user_name FROM connections c
+    `SELECT c.*, m.name AS user_name, m.role AS user_role, m.mcp_grants FROM connections c
      LEFT JOIN members m ON m.shul_id = c.shul_id AND m.user_id = c.user_id
      WHERE c.shul_id = ?1 AND (?2 = 'owner' OR c.user_id = ?3) ORDER BY c.created_at DESC LIMIT 200`,
   )
     .bind(shul.id, role, user.id)
-    .all<ConnectionRow & { user_name: string | null }>()
+    .all<
+      ConnectionRow & {
+        user_name: string | null
+        user_role: Role | null
+        mcp_grants: string | null
+      }
+    >()
+  const settings = await apiSettings(env, shul.id)
   return json({
-    ...(await apiSettings(env, shul.id)),
-    connections: results.map((r) => connectionView(r, user.id)),
+    ...settings,
+    /** The most a key the viewer makes may do. */
+    limits: await limitsOf(env, shul.id, user.id, settings.defaultMode),
+    connections: results.map((r) =>
+      connectionView(
+        r,
+        user.id,
+        r.user_role ? makerLimits(r.user_role, r.mcp_grants, settings.defaultMode) : {},
+      ),
+    ),
   })
 }
 
@@ -272,15 +356,25 @@ export async function createConnection(
     body.label === undefined || body.label === ''
       ? defaultLabel(purpose, user.name)
       : parseLabel(body.label)
-  const scopes = body.scopes === undefined ? [...DEFAULT_SCOPES] : parseScopesInput(body.scopes)
-  if (role !== 'owner' && scopes.some((x) => OWNER_SCOPES.includes(x)))
+  if (body.mode !== undefined && !isMode(body.mode))
+    throw new HttpError(400, 'mode must be publish or review')
+  // Per area (`levels`, as Team sets them), or the older scopes and one mode; never more than its maker may do.
+  const levels =
+    body.levels !== undefined
+      ? levelsInput(body.levels)
+      : levelsOf(
+          body.scopes === undefined ? [...DEFAULT_SCOPES] : parseScopesInput(body.scopes),
+          (body.mode as Mode | undefined) ?? settings.defaultMode,
+        )
+  const limits = await limitsOf(env, shul.id, user.id, settings.defaultMode)
+  if (role !== 'owner' && beyond(levels, limits).some((x) => OWNER_SCOPES.includes(x)))
     throw new HttpError(
       403,
       'only an owner can give a connection access to the weekly schedule or settings',
     )
-  if (body.mode !== undefined && !isMode(body.mode))
-    throw new HttpError(400, 'mode must be publish or review')
-  const mode = (body.mode as Mode | undefined) ?? settings.defaultMode
+  refuseBeyond(beyond(levels, limits))
+  const scopes = scopesOfLevels(levels)
+  const mode = modeOfLevels(levels)
   const days = body.expiresInDays === undefined ? DEFAULT_EXPIRY_DAYS : body.expiresInDays
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS)
     throw new HttpError(400, `expiresInDays must be a whole number from 1 to ${MAX_EXPIRY_DAYS}`)
@@ -300,8 +394,8 @@ export async function createConnection(
   // The limits are checked in the insert itself, so two requests at once can't both squeeze in; the shul's switch
   // is checked again there in case an owner turned the API off meanwhile.
   const inserted = await env.DB.prepare(
-    `INSERT INTO connections (id, shul_id, user_id, kind, purpose, label, prefix, hash, scopes, mode, created_at, expires_at)
-     SELECT ?1, ?2, ?3, 'key', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+    `INSERT INTO connections (id, shul_id, user_id, kind, purpose, label, prefix, hash, scopes, mode, created_at, expires_at, levels)
+     SELECT ?1, ?2, ?3, 'key', ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?14
      WHERE (SELECT api_enabled FROM shuls WHERE id = ?2) = 1
        AND (SELECT COUNT(*) FROM connections WHERE shul_id = ?2 AND ${ACTIVE.replace('?', '?10')}) < ?12
        AND (SELECT COUNT(*) FROM connections WHERE shul_id = ?2 AND user_id = ?3 AND ${ACTIVE.replace('?', '?10')}) < ?13
@@ -321,6 +415,7 @@ export async function createConnection(
       now + days * DAY,
       MAX_PER_SHUL,
       MAX_PER_USER,
+      body.levels !== undefined ? JSON.stringify(levels) : null,
     )
     .first<ConnectionRow>()
   if (!inserted) {
@@ -383,32 +478,71 @@ export async function patchConnection(
   if (row.revoked_at !== null) throw new HttpError(409, 'this connection is revoked')
   const body = await readJson<Record<string, unknown>>(request, 2048)
   if (!isObject(body)) throw new HttpError(400, 'invalid body')
-  if (body.mode === undefined && body.scopes === undefined && body.label === undefined)
+  if (
+    body.mode === undefined &&
+    body.scopes === undefined &&
+    body.levels === undefined &&
+    body.label === undefined
+  )
     throw new HttpError(400, 'nothing to change')
   if (body.mode !== undefined && !isMode(body.mode))
     throw new HttpError(400, 'mode must be publish or review')
-  if (role !== 'owner') {
-    // A member may not hand themself the weekly schedule or the settings, or skip approval: that is the owner's call.
-    const scopes = body.scopes === undefined ? null : parseScopesInput(body.scopes)
-    const had = parseScopes(row.scopes)
-    if (scopes?.some((x) => OWNER_SCOPES.includes(x) && !had.includes(x)))
-      throw new HttpError(
+  // New levels, or the older scopes and/or one mode laid over what it has. Never more than its maker may do now.
+  const had = storedLevels(row)
+  const levels =
+    body.levels !== undefined
+      ? levelsInput(body.levels)
+      : body.scopes !== undefined || body.mode !== undefined
+        ? body.mode !== undefined
+          ? levelsOf(
+              body.scopes === undefined ? scopesOfLevels(had) : parseScopesInput(body.scopes),
+              body.mode as Mode,
+            )
+          : Object.fromEntries(
+              parseScopesInput(body.scopes).map((x) => [x, had[x] ?? levelOfMode(row.mode)]),
+            )
+        : null
+  if (levels) {
+    const ownerOnly = () =>
+      new HttpError(
         403,
         'only an owner can give a connection access to the weekly schedule or settings',
       )
-    if (body.mode === 'publish' && row.mode === 'review')
+    // Going live without a gabbai is the owner's call, unless the owner already trusted this person area by area.
+    const maker = await env.DB.prepare(
+      'SELECT mcp_grants FROM members WHERE shul_id = ? AND user_id = ?',
+    )
+      .bind(shul.id, row.user_id)
+      .first<{ mcp_grants: string | null }>()
+    const skipsApproval = SCOPES.some((x) => levels[x] === 'direct' && had[x] !== 'direct')
+    if (role !== 'owner' && skipsApproval && !parseGrants(maker?.mcp_grants))
       throw new HttpError(403, 'only an owner can let a connection publish without approval')
+    if (row.kind === 'key') {
+      // A key never does more than the person who made it may, now.
+      const { defaultMode } = await apiSettings(env, shul.id)
+      const raised = beyond(levels, await limitsOf(env, shul.id, row.user_id, defaultMode))
+      if (role !== 'owner' && raised.some((x) => OWNER_SCOPES.includes(x))) throw ownerOnly()
+      refuseBeyond(raised)
+    } else if (
+      role !== 'owner' &&
+      SCOPES.some((x) => OWNER_SCOPES.includes(x) && levels[x] && !had[x])
+    )
+      // An assistant's sign-in: as before, the owner widens it (or sets the person's areas in Team).
+      throw ownerOnly()
   }
   const updated = await env.DB.prepare(
-    `UPDATE connections SET mode = COALESCE(?3, mode), scopes = COALESCE(?4, scopes), label = COALESCE(?5, label)
+    `UPDATE connections SET mode = COALESCE(?3, mode), scopes = COALESCE(?4, scopes), label = COALESCE(?5, label),
+       levels = COALESCE(?6, levels)
      WHERE id = ?1 AND shul_id = ?2 AND revoked_at IS NULL RETURNING *`,
   )
     .bind(
       id,
       shul.id,
-      (body.mode as Mode | undefined) ?? null,
-      body.scopes === undefined ? null : JSON.stringify(parseScopesInput(body.scopes)),
+      levels ? modeOfLevels(levels) : null,
+      levels ? JSON.stringify(scopesOfLevels(levels)) : null,
       body.label === undefined ? null : parseLabel(body.label),
+      // An older key edited the older way stays that way; levels given (or a key that has them) are stored.
+      levels && (body.levels !== undefined || row.levels !== null) ? JSON.stringify(levels) : null,
     )
     .first<ConnectionRow>()
   if (!updated) throw new HttpError(409, 'this connection is revoked')
@@ -446,6 +580,29 @@ export async function revokeAllConnections(
     .bind(Date.now(), shul.id)
     .run()
   return json({ revoked: res.meta.changes ?? 0 })
+}
+
+/** What a member may give a key, from their role and grants now. Nothing, if they're not on the team. */
+async function limitsOf(
+  env: Env,
+  shulId: string,
+  userId: string,
+  defaultMode: Mode,
+): Promise<Grants> {
+  const m = await env.DB.prepare(
+    'SELECT role, mcp_grants FROM members WHERE shul_id = ? AND user_id = ?',
+  )
+    .bind(shulId, userId)
+    .first<{ role: Role; mcp_grants: string | null }>()
+  return m ? makerLimits(m.role, m.mcp_grants, defaultMode) : {}
+}
+
+/** `levels` from a request: like grants, but a key must be allowed something. */
+function levelsInput(v: unknown): Grants {
+  const levels = grantsInput(v)
+  if (!levels || !Object.keys(levels).length)
+    throw new HttpError(400, 'levels must give at least one area "direct" or "approval"')
+  return levels
 }
 
 // ---------------------------------------------------------------------------
@@ -545,6 +702,21 @@ export async function requireConnection(
   return authedOf(env, request, row, now)
 }
 
+/**
+ * A key's areas, cut to its maker's. A key with its own levels is read area by area, as a person's assistant is (a
+ * one-time change needs the event's own area, minyanim or shiurim). An older key keeps its scopes and one mode while
+ * that still says it, and turns into levels when its maker's limits leave its areas at different levels.
+ */
+function keyAccess(row: ActiveRow): { scopes: Scope[]; mode: Mode; levels?: Grants } {
+  const limits = makerLimits(row.role, row.mcp_grants, row.api_default_mode)
+  const levels = capLevels(storedLevels(row), limits)
+  const scopes = scopesOfLevels(levels)
+  const mode = modeOfLevels(levels)
+  const even = new Set(Object.values(levels)).size <= 1
+  if (row.levels === null && even) return { scopes, mode }
+  return { scopes, mode, levels }
+}
+
 /** Records `last_used_*` (at most every 5 minutes) and shapes the row. */
 async function authedOf(
   env: Env,
@@ -571,6 +743,8 @@ async function authedOf(
   const owner = row.role === 'owner' && row.kind === 'oauth'
   // What the owner chose for this person, area by area, rules their assistant over the connection's own scopes.
   const grants = !owner && row.kind === 'oauth' ? parseGrants(row.mcp_grants) : undefined
+  // A key is cut to what its maker may do now: narrowing a person in Team narrows their keys too.
+  const key = row.kind === 'key' ? keyAccess(row) : undefined
   return {
     connection: {
       id: row.id,
@@ -582,9 +756,12 @@ async function authedOf(
         ? [...SCOPES]
         : grants
           ? (Object.keys(grants) as Scope[])
-          : parseScopes(row.scopes),
-      mode: owner ? 'publish' : row.mode,
+          : key
+            ? key.scopes
+            : parseScopes(row.scopes),
+      mode: owner ? 'publish' : key ? key.mode : row.mode,
       ...(grants && { levels: grants }),
+      ...(key?.levels && { levels: key.levels }),
       expiresAt: row.expires_at,
     },
     shul: {

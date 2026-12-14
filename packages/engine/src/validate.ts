@@ -1,10 +1,12 @@
 import { customZmanProblem } from './custom'
+import { isKnownHoliday } from './day'
 import { addDays, parseDate } from './dates'
 import { localHolidayDates } from './local'
 import { effectiveHolidays } from './localPresets'
 import { Calendar } from './schedule'
 import {
   AUDIENCES,
+  DAY_TAGS,
   EVENT_CATEGORIES,
   NOTICE_KINDS,
   SELICHOS_NUSACHIM,
@@ -51,13 +53,16 @@ function conditionTimes(c: Condition, out: TimeExpr[] = []): TimeExpr[] {
   return out
 }
 
-function localHolidayRefs(c: Condition, out: string[] = []): string[] {
-  if ('localHoliday' in c) out.push(c.localHoliday)
-  else if ('all' in c) c.all.forEach((x) => localHolidayRefs(x, out))
-  else if ('any' in c) c.any.forEach((x) => localHolidayRefs(x, out))
-  else if ('not' in c) localHolidayRefs(c.not, out)
+/** The values a condition gives `key` (`localHoliday`, `holiday` or `tag`), however deep. */
+function conditionRefs(c: Condition, key: 'localHoliday' | 'holiday' | 'tag', out: string[] = []): string[] {
+  if (key in c) out.push(String((c as Record<string, unknown>)[key]))
+  else if ('all' in c) c.all.forEach((x) => conditionRefs(x, key, out))
+  else if ('any' in c) c.any.forEach((x) => conditionRefs(x, key, out))
+  else if ('not' in c) conditionRefs(c.not, key, out)
   return out
 }
+
+const TAGS: readonly string[] = DAY_TAGS
 
 const relativeRefs = (r: RelativeTo): string[] => ('between' in r ? r.between : ['after' in r ? r.after : r.before])
 
@@ -99,7 +104,12 @@ export function validate(schedule: Schedule, from: DateString, days = 400): Issu
     if (ids.has(e.id)) issues.push({ level: 'error', eventId: e.id, message: `Two events share the id "${e.id}"` })
     ids.add(e.id)
   }
-  const localIds = new Set(effectiveHolidays(schedule.settings).map((h) => h.id))
+  const localHolidays = effectiveHolidays(schedule.settings)
+  const localIds = new Set(localHolidays.map((h) => h.id))
+  /** The local holiday a mistaken `tag` or `holiday` most likely meant: by id, or by its English name. */
+  const slug = (s: string) => s.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  const localFor = (ref: string) =>
+    localHolidays.find((h) => h.id === ref || slug(h.id) === slug(ref) || slug(h.name.en) === slug(ref))?.id
   const ownIds = new Set<string>()
   for (const h of schedule.settings.localHolidays ?? []) {
     if (ownIds.has(h.id)) issues.push({ level: 'error', message: `Two local holidays share the id "${h.id}"` })
@@ -141,8 +151,24 @@ export function validate(schedule: Schedule, from: DateString, days = 400): Issu
       if (rule.when && conditionIsEmpty(rule.when)) {
         issues.push({ level: 'warning', eventId: e.id, message: `Rule ${i + 1} never applies` })
       }
-      for (const ref of rule.when ? localHolidayRefs(rule.when) : []) {
+      for (const ref of rule.when ? conditionRefs(rule.when, 'localHoliday') : []) {
         if (!localIds.has(ref)) issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} uses unknown local holiday "${ref}"` })
+      }
+      // A tag or holiday name that matches nothing would quietly never apply, so the day falls to a later rule.
+      for (const ref of rule.when ? conditionRefs(rule.when, 'tag') : []) {
+        if (!TAGS.includes(ref)) {
+          const id = localFor(ref)
+          const local = id ? ` (it's a local holiday: use { localHoliday: "${id}" })` : ''
+          issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} uses unknown day tag "${ref}"${local}` })
+        }
+      }
+      for (const ref of rule.when ? conditionRefs(rule.when, 'holiday') : []) {
+        if (isKnownHoliday(ref)) continue
+        const local = localFor(ref)
+        const hint = local
+          ? ` (it's a local holiday: use { localHoliday: "${local}" })`
+          : ' (use a Hebcal name such as "Sukkot", "Shavuot", "Erev Yom Kippur", "Asara B\'Tevet" or "Pesach VII")'
+        issues.push({ level: 'error', eventId: e.id, message: `Rule ${i + 1} uses unknown holiday "${ref}"${hint}` })
       }
       const tested = rule.when ? conditionTimes(rule.when) : []
       for (const ref of [...(rule.time ? eventRefs(rule.time) : []), ...(rule.end ? eventRefs(rule.end) : []), ...tested.flatMap((t) => eventRefs(t))]) {

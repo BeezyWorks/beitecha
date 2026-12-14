@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import type { Env } from '../env'
 import worker from '../index'
+import { RULE_EXAMPLE, RULE_SNIPPETS } from '../mcp'
 import { ageJwks, forgetJwks } from '../oauth'
 
 const ORIGIN = 'https://beitecha.test'
@@ -672,6 +673,65 @@ describe('tools', () => {
       patch: { room: 'Main' },
     })
     expect(upd.text).toContain('Live now.')
+    // A rule naming a civil holiday as a Jewish one would never apply: refused, with what to write instead.
+    const xmas = await tool(owner, 'update_weekly_event', {
+      id: 'extra-minyan',
+      patch: {
+        rules: [
+          { when: { holiday: 'Christmas' }, time: { clock: '08:00' } },
+          { time: { clock: '05:45' } },
+        ],
+      },
+    })
+    expect(xmas.isError).toBe(true)
+    expect(xmas.text).toContain('use { localHoliday: "christmas" }')
+    const tools = (await mcp(await sign({ sub: owner }), 'tools/list')).data.result.tools as any[]
+    const described = tools.find((t) => t.name === 'update_weekly_event').description as string
+    expect(described).toContain('FIRST whose "when" holds')
+    expect(described).toContain('thanksgiving')
+    expect(described).toContain('erevShabbos')
+
+    // The examples the tools teach are themselves valid, and the preview shows which rule gave each day.
+    const tried = await tool(owner, 'preview_weekly_event', {
+      event: RULE_EXAMPLE,
+      from: '2026-12-24',
+      to: '2027-01-02',
+    })
+    expect(tried.isError).toBe(false)
+    expect(tried.data.issues).toEqual([])
+    const day = (d: string) => tried.data.days.find((x: any) => x.date === d)
+    expect(day('2026-12-25')).toMatchObject({ time: '08:00', rule: 3 }) // Christmas, a Friday
+    expect(day('2027-01-01')).toMatchObject({ time: '08:00', rule: 3 })
+    expect(day('2026-12-26')).toMatchObject({ time: '09:00', rule: 2 }) // Shabbos
+    expect(day('2026-12-24')).toMatchObject({ time: '06:45', rule: 6 })
+    expect(tried.text).toContain('Nothing was saved.')
+    for (const [what, rule] of RULE_SNIPPETS) {
+      const one = await tool(owner, 'preview_weekly_event', {
+        event: {
+          id: 'snippet',
+          name: { en: what },
+          kind: 'tefila',
+          tefila: 'mincha',
+          rules: [rule],
+        },
+        from: '2026-12-13',
+        to: '2026-12-19',
+      })
+      expect([what, one.data.issues]).toEqual([what, []])
+    }
+    const wrong = await tool(owner, 'preview_weekly_event', {
+      event: {
+        ...RULE_EXAMPLE,
+        rules: [
+          { when: { holiday: 'Christmas' }, time: { clock: '08:00' } },
+          { time: { clock: '05:45' } },
+        ],
+      },
+      from: '2026-12-25',
+      to: '2026-12-25',
+    })
+    expect(wrong.data.issues[0]).toContain('use { localHoliday: "christmas" }')
+    expect((await schedule(slug)).events.some((e: any) => e.id === 'snippet')).toBe(false)
     const set = await tool(owner, 'update_settings', { patch: { language: 'he' } })
     expect(set.text).toContain('Live now.')
     expect((await schedule(slug)).settings.language).toBe('he')

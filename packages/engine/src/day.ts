@@ -122,11 +122,106 @@ export function dayInfo(date: DateString, settings: ShulSettings, localHolidays:
   return { date, weekday, hdate, holidays, localHolidays, tags, selichos }
 }
 
+/** Lower case, no apostrophes or quotes, hyphens as spaces: "Tish'a B'Av" and "tisha b’av" are one name. */
+const normalizeHoliday = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/['"‘’`״׳]/g, '')
+    .replace(/[-_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
+ * Other spellings people (and their assistants) write, by their normalized form, for Hebcal's names. Ashkenazi
+ * spellings mostly. Hoshana Raba and Chol Hamoed have no Hebcal name of their own; they're `SPECIAL_HOLIDAYS`.
+ */
+const HOLIDAY_ALIASES: Record<string, string> = {
+  'rosh hashanah': 'rosh hashana',
+  'erev rosh hashanah': 'erev rosh hashana',
+  'tzom gedalya': 'tzom gedaliah',
+  'tzom gedalia': 'tzom gedaliah',
+  'tzom gedalyah': 'tzom gedaliah',
+  'fast of gedaliah': 'tzom gedaliah',
+  succos: 'sukkot',
+  sukkos: 'sukkot',
+  succot: 'sukkot',
+  'erev succos': 'erev sukkot',
+  'erev sukkos': 'erev sukkot',
+  'shmini atzeres': 'shmini atzeret',
+  'shemini atzeres': 'shmini atzeret',
+  'shemini atzeret': 'shmini atzeret',
+  'simchas torah': 'simchat torah',
+  'asarah bteves': 'asara btevet',
+  'asara bteves': 'asara btevet',
+  'asarah btevet': 'asara btevet',
+  'asarah btevais': 'asara btevet',
+  'taanis esther': 'taanit esther',
+  'taanis bechoros': 'taanit bechorot',
+  'taanit bechoros': 'taanit bechorot',
+  'pesach sheini': 'pesach sheni',
+  'lag bomer': 'lag baomer',
+  'shiva asar btammuz': 'tzom tammuz',
+  '17 tammuz': 'tzom tammuz',
+  'tishah bav': 'tisha bav',
+  'erev tishah bav': 'erev tisha bav',
+  shavuos: 'shavuot',
+  'erev shavuos': 'erev shavuot',
+}
+
+/** Days Hebcal has no name of its own for. */
+const SPECIAL_HOLIDAYS: Record<string, (e: HolidayEvent) => boolean> = {
+  'hoshana raba': (e) => e.getDesc().includes('(Hoshana Raba)'),
+  'hoshana rabba': (e) => e.getDesc().includes('(Hoshana Raba)'),
+  'hoshana rabbah': (e) => e.getDesc().includes('(Hoshana Raba)'),
+  'chol hamoed': (e) => (e.getFlags() & flags.CHOL_HAMOED) !== 0,
+  'chol hamoed pesach': (e) => (e.getFlags() & flags.CHOL_HAMOED) !== 0 && e.basename() === 'Pesach',
+  'chol hamoed sukkot': (e) => (e.getFlags() & flags.CHOL_HAMOED) !== 0 && e.basename() === 'Sukkot',
+  'chol hamoed succos': (e) => (e.getFlags() & flags.CHOL_HAMOED) !== 0 && e.basename() === 'Sukkot',
+  'chol hamoed sukkos': (e) => (e.getFlags() & flags.CHOL_HAMOED) !== 0 && e.basename() === 'Sukkot',
+}
+
+const holidayKey = (name: string) => {
+  const n = normalizeHoliday(name)
+  return HOLIDAY_ALIASES[n] ?? n
+}
+
+/**
+ * Whether a `{ holiday }` condition holds: a day's exact Hebcal name ("Pesach VII", "Erev Yom Kippur"), or a
+ * holiday's family name ("Pesach", "Sukkot") for any of its days but not its erev ("Yom Kippur" isn't Erev Yom
+ * Kippur, "Chanukah" isn't the day its first candle is lit), or another spelling of either ("Succos", "Shavuos").
+ */
 export function holidayMatches(info: DayInfo, name: string): boolean {
-  const n = name.toLowerCase()
+  const key = holidayKey(name)
+  const special = SPECIAL_HOLIDAYS[key]
+  if (special) return info.holidays.some(special)
   return info.holidays.some(
-    (e) => e.getDesc().toLowerCase() === n || e.basename().toLowerCase() === n,
+    (e) =>
+      normalizeHoliday(e.getDesc()) === key ||
+      ((e.getFlags() & flags.EREV) === 0 && normalizeHoliday(e.basename()) === key),
   )
+}
+
+let knownHolidays: Set<string> | undefined
+
+/**
+ * Whether `{ holiday: name }` can ever hold: any spelling `holidayMatches` takes, for a holiday Hebcal knows in
+ * Israel or out of it. Checked over a few years, so a name tied to the year ("Rosh Hashana 5787") also passes.
+ */
+export function isKnownHoliday(name: string): boolean {
+  if (!knownHolidays) {
+    knownHolidays = new Set(Object.keys(SPECIAL_HOLIDAYS))
+    // Day by day through the same lookup `dayInfo` uses, so only names a rule can actually see count.
+    const start = new HDate(1, months.TISHREI, new HDate().getFullYear() - 1).abs()
+    for (const il of [false, true]) {
+      for (let abs = start; abs < start + 4 * 385; abs++) {
+        for (const e of holidaysOn(new HDate(abs), il)) {
+          knownHolidays.add(normalizeHoliday(e.getDesc()))
+          knownHolidays.add(normalizeHoliday(e.basename()))
+        }
+      }
+    }
+  }
+  return knownHolidays.has(holidayKey(name))
 }
 
 /** Holidays worth showing on a luach (no Shabbos Mevarchim/molad noise). */

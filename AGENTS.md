@@ -36,7 +36,9 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
     after its one-time event (`noticeLastDay`).
 - **The MCP is the full admin.** `worker/mcp.ts` (hosted at `/mcp`, OAuth) reads and writes everything the admin does: one-time
   things through the original tools; the weekly schedule through `get_schedule`, `create/update/delete_weekly_event` (`rule.*`
-  operations, merge patches on an `EventDef`); `update_settings` (`settings.update`, a merge patch; undo restores the old
+  operations, merge patches on an `EventDef`; their descriptions carry the whole rule language, `RULE_GRAMMAR`, whose
+  examples a test validates, so keep it in step with `types.ts`) and `preview_weekly_event` (a saved or proposed event's
+  times and matching rule over dates, with `validate()`'s issues; saves nothing); `update_settings` (`settings.update`, a merge patch; undo restores the old
   settings whole); and, for owners, `list_team`, `set_permissions` and `invite_member`. An **owner** over the assistant does everything,
   never held for approval (`authedOf`, `writeOperation`); keys an owner makes keep the scopes and mode they were made with.
   **Everyone else is per person, per area** (`members.mcp_grants`, set by an owner in Team or over MCP, or at invite):

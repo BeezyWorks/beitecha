@@ -510,7 +510,12 @@ export type DayTag = (typeof DAY_TAGS)[number]
 export type Condition =
   | { weekday: Weekday[] }
   | { tag: DayTag }
-  /** A holiday by its Hebcal name, e.g. `Purim`, `Tish'a B'Av`, `Erev Pesach`. */
+  /**
+   * A holiday by its Hebcal name: one day (`Pesach VII`, `Erev Yom Kippur`, `Tish'a B'Av`) or a family for all its
+   * days but its erev (`Pesach`, `Sukkot`; `Yom Kippur` isn't Erev Yom Kippur). Also `Hoshana Raba`, `Chol HaMoed`,
+   * `Chol HaMoed Pesach`/`Sukkot`, and Ashkenazi spellings (`Succos`, `Shavuos`, `Asarah B'Teves`). Civil holidays
+   * are `localHoliday`, not this. `validate` rejects a name that never matches.
+   */
   | { holiday: string }
   /** One of the shul's `settings.localHolidays`, by id. */
   | { localHoliday: string }

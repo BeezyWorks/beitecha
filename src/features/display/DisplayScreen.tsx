@@ -5,6 +5,7 @@ import {
   specialZmanim,
   startOfWeek,
   yahrzeitsBetween,
+  type DisplaySetup,
 } from '@beitecha/engine'
 import React from 'react'
 
@@ -17,28 +18,22 @@ import { LanguageProvider, makeT } from '@/features/luach/language'
 import { useDays } from '@/features/luach/useDays'
 import { useShulClock } from '@/features/luach/useShulClock'
 import { useShulFeed } from '@/features/luach/useShulFeed'
+import type { ShulFeed } from '@/lib/api'
 import { Board, CANVAS } from './Board'
+import { FrameDisplay } from './frame/FrameDisplay'
 import { driftFor, findSetup, isAsleep } from './setup'
 import { useDisplayUpkeep } from './useDisplayUpkeep'
 
 const POLL_MS = 5 * 60_000
 
-/** The monitor in the lobby: point a TV's browser here and leave it. `setup` is the id in `/<slug>/display/<id>`. */
+/** A display's address: a monitor to point a TV's browser at and leave, or a touch frame. `setup` is the id in `/<slug>/display/<id>`. */
 export function DisplayScreen({ slug, setup: setupId }: { slug: string; setup?: string }) {
   const { feed, notFound } = useShulFeed(slug, POLL_MS)
-  const tz = feed?.schedule.settings.location.timeZone
-  const { today, minutes } = useShulClock(tz, 5_000)
-  // From yesterday: when today is Shabbos, yesterday is the erev its minyanim start from.
-  const [yesterday, ...days] = useDays(feed?.schedule, addDays(today, -1), 9)
-  const displays = feed?.schedule.settings.displays
-  const setup = findSetup(displays, setupId)
-  useDisplayUpkeep(slug, today, setup?.id)
-  const t = makeT(
-    feed?.schedule.settings.language,
-    feed?.schedule.settings.timeFormat,
-    feed?.schedule.settings.names,
+  usePageTitle(
+    feed
+      ? `${makeT(feed.schedule.settings.language).text(feed.profile.name)} · Display`
+      : undefined,
   )
-  usePageTitle(feed ? `${t.text(feed.profile.name)} · Display` : undefined)
 
   if (!feed)
     return notFound ? (
@@ -46,8 +41,24 @@ export function DisplayScreen({ slug, setup: setupId }: { slug: string; setup?: 
     ) : (
       <Centered loading />
     )
+  const setup = findSetup(feed.schedule.settings.displays, setupId)
   if (!setup)
     return <Centered title="No such display" body={`Check the address: /${slug}/display`} />
+  return setup.kind === 'frame' ? (
+    <FrameDisplay slug={slug} feed={feed} setup={setup} />
+  ) : (
+    <Monitor slug={slug} feed={feed} setup={setup} />
+  )
+}
+
+/** The monitor in the lobby. */
+function Monitor({ slug, feed, setup }: { slug: string; feed: ShulFeed; setup: DisplaySetup }) {
+  const { settings } = feed.schedule
+  const { today, minutes } = useShulClock(settings.location.timeZone, 5_000)
+  // From yesterday: when today is Shabbos, yesterday is the erev its minyanim start from.
+  const [yesterday, ...days] = useDays(feed.schedule, addDays(today, -1), 9)
+  useDisplayUpkeep(slug, today, setup.id)
+  const t = makeT(settings.language, settings.timeFormat, settings.names)
 
   // OLED panels burn in, so they default to the dark theme.
   const mode = setup.theme ?? (setup.screen === 'oled' ? 'dark' : 'light')

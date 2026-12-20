@@ -205,6 +205,14 @@ export interface DisplaySetup {
   id: string
   /** What the gabbai calls it ("Upstairs, portrait"); never shown on the screen. */
   name: string
+  /**
+   * `frame`: a small upright touch screen (a digital picture frame) with the time, the sky and four tabs to press; it
+   * takes no touch on Shabbos and Yom Tov. Absent = a monitor nobody touches. A frame ignores `orientation`,
+   * `shabbosFocus` and the blocks it has no place for, and its `theme` follows the sun unless set.
+   */
+  kind?: 'frame'
+  /** A frame's QR codes with what scanning them does ("Donate"), shown with the announcements, never on Shabbos or Yom Tov. */
+  links?: NoticeLink[]
   /** Default `landscape`. */
   orientation?: 'landscape' | 'portrait'
   blocks?: Partial<Record<DisplayBlock, boolean>>

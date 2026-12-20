@@ -85,10 +85,11 @@ export interface ShabbosSpan {
   shabbos: DaySchedule
 }
 
-const holy = (d?: DaySchedule) => !!d && (d.tags.includes('shabbos') || d.tags.includes('yomTov'))
-const erev = (d?: DaySchedule) =>
+export const holy = (d?: DaySchedule) =>
+  !!d && (d.tags.includes('shabbos') || d.tags.includes('yomTov'))
+export const erev = (d?: DaySchedule) =>
   !!d && (d.tags.includes('erevShabbos') || d.tags.includes('erevYomTov'))
-const ended = (d: DaySchedule, minutes: Minutes) =>
+export const ended = (d: DaySchedule, minutes: Minutes) =>
   minutes >= (d.zmanim.havdalah ?? d.zmanim.tzeis ?? DAY)
 
 /**

@@ -7,7 +7,13 @@ import {
   TextField,
   ToggleSwitch,
 } from '@beezyworks/design'
-import { clockFull, DISPLAY_BLOCKS, type DisplayBlock, type DisplaySetup } from '@beitecha/engine'
+import {
+  clockFull,
+  DISPLAY_BLOCKS,
+  type DisplayBlock,
+  type DisplaySetup,
+  type Schedule,
+} from '@beitecha/engine'
 import { router } from 'expo-router'
 import React from 'react'
 
@@ -15,6 +21,8 @@ import { Segments } from '@/components/Segments'
 import { Select } from '@/components/Select'
 import { setupId } from '@/features/display/setup'
 import { SITE_URL } from '@/lib/config'
+import { FramePreview } from './FramePreview'
+import { LinksEditor } from './NoticesTab'
 import { SectionPage } from './SectionPage'
 import { useAdmin } from './store'
 
@@ -34,6 +42,15 @@ const BLOCKS: Record<DisplayBlock, { label: string; help: string }> = {
   },
   qr: { label: 'QR code', help: 'For the times on a phone, in the Siddur.' },
 }
+
+/** The blocks a touch frame has a place for; the rest of it is always there. */
+const FRAME_BLOCKS: DisplayBlock[] = [
+  'notices',
+  'yahrzeits',
+  'birthdays',
+  'anniversaries',
+  'cholim',
+]
 
 /** Every half hour, for the hours the screen sleeps between. */
 const HALF_HOURS = Array.from({ length: 48 }, (_, i) => i * 30)
@@ -73,7 +90,7 @@ export function DisplaySection({ slug }: { slug: string }) {
   return (
     <SectionPage
       title="Lobby display"
-      intro="The monitors in the building. Each one has its own address and its own layout."
+      intro="The monitors and touch frames in the building. Each one has its own address and its own layout."
     >
       {setups.length === 0 && (
         <Card gap="sm">
@@ -89,6 +106,7 @@ export function DisplaySection({ slug }: { slug: string }) {
         <SetupCard
           key={setup.id}
           slug={slug}
+          schedule={schedule}
           setup={setup}
           first={i === 0}
           onChange={(patch) => change(setup.id, patch)}
@@ -146,17 +164,20 @@ function Address({ slug, id }: { slug: string; id?: string }) {
 
 function SetupCard({
   slug,
+  schedule,
   setup,
   first,
   onChange,
   onDelete,
 }: {
   slug: string
+  schedule: Schedule
   setup: DisplaySetup
   first: boolean
   onChange: (patch: Partial<DisplaySetup>) => void
   onDelete: () => void
 }) {
+  const frame = setup.kind === 'frame'
   const oled = setup.screen === 'oled'
   const sleep = setup.sleep ?? 'auto'
   const hours = typeof sleep === 'object' ? sleep : { from: SLEEP_FROM, to: SLEEP_TO }
@@ -198,26 +219,59 @@ function SetupCard({
 
       <Stack gap="xs">
         <Text variant="label" color={SemanticColor.TextSecondary}>
-          Orientation
+          Kind of screen
         </Text>
-        <Segments<NonNullable<DisplaySetup['orientation']>>
+        <Segments<'monitor' | 'frame'>
           options={[
-            { key: 'landscape', label: 'Landscape' },
-            { key: 'portrait', label: 'Portrait' },
+            { key: 'monitor', label: 'Monitor' },
+            { key: 'frame', label: 'Touch frame' },
           ]}
-          value={setup.orientation ?? 'landscape'}
-          onChange={(orientation) =>
-            onChange({ orientation: orientation === 'landscape' ? undefined : orientation })
-          }
-          accessibilityLabel="Orientation"
+          value={setup.kind ?? 'monitor'}
+          onChange={(kind) => onChange({ kind: kind === 'frame' ? kind : undefined })}
+          accessibilityLabel="Kind of screen"
         />
+        <Text variant="caption" color={SemanticColor.TextSecondary}>
+          {frame
+            ? 'A small upright touch screen with the time, the next minyan and four tabs: luach, tefila, shiurim and announcements. From five minutes before candle lighting until Havdalah it takes no touch, shows the day’s times and keeps what was saved before.'
+            : 'A screen nobody touches, with everything on it at once.'}
+        </Text>
       </Stack>
+
+      {frame && <FramePreview schedule={schedule} setup={setup} />}
+      {frame && (
+        <LinksEditor
+          links={setup.links ?? []}
+          label="QR codes (up to three)"
+          help="Under the announcements, for a phone to scan. They’re off on Shabbos and Yom Tov."
+          placeholder="Donate, Sponsor a kiddush"
+          onChange={(links) => onChange({ links: links.length ? links.slice(0, 3) : undefined })}
+        />
+      )}
+
+      {!frame && (
+        <Stack gap="xs">
+          <Text variant="label" color={SemanticColor.TextSecondary}>
+            Orientation
+          </Text>
+          <Segments<NonNullable<DisplaySetup['orientation']>>
+            options={[
+              { key: 'landscape', label: 'Landscape' },
+              { key: 'portrait', label: 'Portrait' },
+            ]}
+            value={setup.orientation ?? 'landscape'}
+            onChange={(orientation) =>
+              onChange({ orientation: orientation === 'landscape' ? undefined : orientation })
+            }
+            accessibilityLabel="Orientation"
+          />
+        </Stack>
+      )}
 
       <Stack gap="sm">
         <Text variant="label" color={SemanticColor.TextSecondary}>
           Show
         </Text>
-        {DISPLAY_BLOCKS.map((block) => (
+        {(frame ? FRAME_BLOCKS : DISPLAY_BLOCKS).map((block) => (
           <Stack key={block} direction="row" align="center" gap="md">
             <Stack grow width={0}>
               <Text variant="body">{BLOCKS[block].label}</Text>
@@ -232,44 +286,49 @@ function SetupCard({
             />
           </Stack>
         ))}
-        <Text variant="caption" color={SemanticColor.TextSecondary}>
-          What’s switched off gives its room to the rest.
-        </Text>
+        {!frame && (
+          <Text variant="caption" color={SemanticColor.TextSecondary}>
+            What’s switched off gives its room to the rest.
+          </Text>
+        )}
       </Stack>
 
-      <Stack gap="xs">
-        <Text variant="label" color={SemanticColor.TextSecondary}>
-          Shabbos on the screen
-        </Text>
-        <Segments<NonNullable<DisplaySetup['shabbosFocus']>>
-          options={[
-            { key: 'auto', label: 'Automatic' },
-            { key: 'always', label: 'Always' },
-            { key: 'never', label: 'Never' },
-          ]}
-          value={setup.shabbosFocus ?? 'auto'}
-          onChange={(shabbosFocus) =>
-            onChange({ shabbosFocus: shabbosFocus === 'auto' ? undefined : shabbosFocus })
-          }
-          accessibilityLabel="Shabbos on the screen"
-        />
-        <Text variant="caption" color={SemanticColor.TextSecondary}>
-          Automatic gives Shabbos the main place from Thursday’s last minyan (or the eve before an
-          erev Yom Tov) until Havdalah. Never keeps it as a small panel.
-        </Text>
-      </Stack>
+      {!frame && (
+        <Stack gap="xs">
+          <Text variant="label" color={SemanticColor.TextSecondary}>
+            Shabbos on the screen
+          </Text>
+          <Segments<NonNullable<DisplaySetup['shabbosFocus']>>
+            options={[
+              { key: 'auto', label: 'Automatic' },
+              { key: 'always', label: 'Always' },
+              { key: 'never', label: 'Never' },
+            ]}
+            value={setup.shabbosFocus ?? 'auto'}
+            onChange={(shabbosFocus) =>
+              onChange({ shabbosFocus: shabbosFocus === 'auto' ? undefined : shabbosFocus })
+            }
+            accessibilityLabel="Shabbos on the screen"
+          />
+          <Text variant="caption" color={SemanticColor.TextSecondary}>
+            Automatic gives Shabbos the main place from Thursday’s last minyan (or the eve before an
+            erev Yom Tov) until Havdalah. Never keeps it as a small panel.
+          </Text>
+        </Stack>
+      )}
 
       <Stack gap="xs">
         <Text variant="label" color={SemanticColor.TextSecondary}>
           Theme
         </Text>
-        <Segments<NonNullable<DisplaySetup['theme']>>
+        <Segments<NonNullable<DisplaySetup['theme']> | 'sun'>
           options={[
+            ...(frame ? [{ key: 'sun' as const, label: 'With the sun' }] : []),
             { key: 'light', label: 'Light' },
             { key: 'dark', label: 'Dark' },
           ]}
-          value={setup.theme ?? (oled ? 'dark' : 'light')}
-          onChange={(theme) => onChange({ theme })}
+          value={setup.theme ?? (frame ? 'sun' : oled ? 'dark' : 'light')}
+          onChange={(theme) => onChange({ theme: theme === 'sun' ? undefined : theme })}
           accessibilityLabel="Theme"
         />
       </Stack>
@@ -324,6 +383,7 @@ function SetupCard({
               ? 'The screen goes fully black for these hours.'
               : 'The screen goes fully black an hour after the day’s last minyan, until an hour before the next day’s first.'}{' '}
           The display keeps checking in while it sleeps.
+          {frame && ' On a weekday a touch wakes it for two minutes.'}
         </Text>
       </Stack>
     </Card>

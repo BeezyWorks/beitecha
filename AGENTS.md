@@ -163,6 +163,16 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   Shabbos focus (the Shabbos list takes the main place from Thursday night), theme, screen type and sleep (default
   `auto`: black from an hour after the day's last event to an hour before the next day's first). Today hides past
   events but one just started, and pages what doesn't fit rather than shrinking it.
+- **Touch frame** (a display setup with `kind: 'frame'`, `display/frame/`): a small upright touch screen (a digital
+  picture frame) at the same `/<slug>/display/<id>`, always `WIDTH` across and as tall as the screen's shape. The sky is the
+  background: its colors blend between the day's zmanim (`solar.ts`), the sun travels from netz to shkia with the zmanim
+  dotted on its path, and at night the moon has the Hebrew date's shape. Four tabs (luach, tefila, shiurim, announcements
+  with `links` as QR codes) raise the ground over it and close after a minute. **No touch on Shabbos or Yom Tov**
+  (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
+  (`location.israel`); meanwhile it lists the day's times, hides the QR codes, and ignores new data, settings and code.
+  Its clock is corrected by the server's `Date` header (`useTrueClock`: a frame forgets the time in a power cut) and shows
+  no times rather than wrong ones. `?at=2026-12-25T16:30` pretends a time. Its look is its own (`look.ts`), the one
+  place besides the listed components with raw colors. The admin's preview draws the same `Frame` from the draft.
 - **Display upkeep** (`useDisplayUpkeep`): heartbeat every 5 min (capped at 20 displays per shul), wake lock, hidden
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).
 

@@ -27,6 +27,7 @@ module.exports = {
   Library: require('lucide-react-native/icons/library').default,
   Mail: require('lucide-react-native/icons/mail').default,
   MapPin: require('lucide-react-native/icons/map-pin').default,
+  Megaphone: require('lucide-react-native/icons/megaphone').default,
   Minus: require('lucide-react-native/icons/minus').default,
   Navigation: require('lucide-react-native/icons/navigation').default,
   Pencil: require('lucide-react-native/icons/pencil').default,
@@ -39,6 +40,7 @@ module.exports = {
   Share: require('lucide-react-native/icons/share').default,
   SlidersHorizontal: require('lucide-react-native/icons/sliders-horizontal').default,
   Star: require('lucide-react-native/icons/star').default,
+  Sunrise: require('lucide-react-native/icons/sunrise').default,
   Trash2: require('lucide-react-native/icons/trash').default,
   X: require('lucide-react-native/icons/x').default,
   // Not an icon file; the barrel's own helper (resolved by metro.config.js, the package doesn't export it), for the design system's custom glyphs.

@@ -478,11 +478,17 @@ function CategoriesCard({ notices }: { notices: Notice[] }) {
 }
 
 /** A notice's links, each printed as a QR code under what scanning it does. */
-function LinksEditor({
+export function LinksEditor({
   links,
+  label = 'Links and QR codes (optional)',
+  help = 'the bulletin shows each as a QR code with its title; the first is the notice’s link in the Siddur.',
+  placeholder = 'To sponsor a kiddush, Download the shiur',
   onChange,
 }: {
   links: NoticeLink[]
+  label?: string
+  help?: string
+  placeholder?: string
   onChange: (links: NoticeLink[]) => void
 }) {
   const set = (i: number, l: NoticeLink) => onChange(links.map((x, j) => (j === i ? l : x)))
@@ -490,11 +496,10 @@ function LinksEditor({
     <Stack gap="sm">
       <Stack gap="none">
         <Text variant="label" color={SemanticColor.TextSecondary}>
-          Links and QR codes (optional)
+          {label}
         </Text>
         <Text variant="caption" color={SemanticColor.TextSecondary}>
-          the bulletin shows each as a QR code with its title; the first is the notice’s link in the
-          Siddur.
+          {help}
         </Text>
       </Stack>
       {links.map((l, i) => (
@@ -502,7 +507,7 @@ function LinksEditor({
           <Stack grow width={200}>
             <Field
               label="What scanning it does"
-              placeholder="To sponsor a kiddush, Download the shiur"
+              placeholder={placeholder}
               value={l.title.en}
               error={l.title.en.trim() || !l.url.trim() ? undefined : 'Say what scanning it does'}
               onChangeText={(en) => set(i, { ...l, title: { ...l.title, en } })}

@@ -285,10 +285,14 @@ export function ZmanimSection({ slug }: { slug: string }) {
             ),
           )}
         </Stack>
+      </Card>
+
+      <Card gap="md">
+        <Text variant="sectionHeader">Selichos</Text>
+        <Text variant="body" color={SemanticColor.TextSecondary}>
+          Which days count as “Selichos” days in rules.
+        </Text>
         <Stack gap="sm">
-          <Text variant="label" color={SemanticColor.TextSecondary}>
-            Selichos (for the “Selichos” days in rules)
-          </Text>
           <Segments<SelichosMinhag>
             options={[
               { key: 'ashkenaz', label: 'Ashkenaz' },

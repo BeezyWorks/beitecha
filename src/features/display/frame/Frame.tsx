@@ -108,8 +108,9 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
   const { set } = sunTimes(today.zmanim)
   // The Hebrew date moves on at shkia.
   const hebrewDay = minutes >= set && tomorrow ? tomorrow : today
-  // It goes on being Shabbos after shkia; between two days of Yom Tov the second begins.
-  const named = holy(today) && !(tomorrow && holy(tomorrow)) ? today : hebrewDay
+  // It goes on being Shabbos from shkia to Havdalah; between two days of Yom Tov the second begins.
+  const lingers = locked && holy(today) && !(tomorrow && holy(tomorrow))
+  const named = lingers ? today : hebrewDay
   const notes = useNotes(schedule)(named, named !== today)
   const fast = useFast(schedule, today, hebrewDay, minutes)
   const sky = skyAt(today.zmanim, minutes)

@@ -55,7 +55,7 @@ describe('skill zip', () => {
   const dir = join(__dirname, '../../../../skill')
 
   it('generated files match skill/ (run `pnpm skill:gen` if this fails)', () => {
-    expect(Object.keys(SKILL_FILES).sort()).toEqual(['README.md', 'SKILL.md', 'beitecha.py'])
+    expect(Object.keys(SKILL_FILES).sort()).toEqual(['API.md', 'README.md', 'SKILL.md', 'beitecha.py'])
     for (const [name, text] of Object.entries(SKILL_FILES)) {
       expect(text).toBe(readFileSync(join(dir, name), 'utf8'))
     }
@@ -71,6 +71,7 @@ describe('skill zip', () => {
       }),
     )
     expect(Object.keys(files).sort()).toEqual([
+      'beitecha/API.md',
       'beitecha/README.md',
       'beitecha/SKILL.md',
       'beitecha/beitecha.py',
@@ -82,6 +83,8 @@ describe('skill zip', () => {
       key: 'bk_sec_x',
       shulName: 'בית',
     })
+    expect(files['beitecha/API.md']).toContain('https://b.example/v1/shuls/demo/week')
+    expect(files['beitecha/API.md']).not.toContain('YOUR-SHUL')
     expect(files['beitecha/beitecha.py']).toBe(readFileSync(join(dir, 'beitecha.py'), 'utf8'))
   })
 })

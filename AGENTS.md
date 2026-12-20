@@ -53,6 +53,9 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   `get_schedule`, `/changes` for `list_pending`) and take the same per-area `levels` (`connections.levels`; the Connect
   screen's picker), **never more than their maker may do now**: checked when made or edited, and cut again on each use
   (`keyAccess`), so narrowing a person in Team narrows their keys. Older keys keep `scopes` + one `mode`.
+- **The API guide** (`skill/API.md`) is the one document for the REST API: the public reads a shul's website uses (no key)
+  and writing with a key. The MCP serves it (`get_api_guide`) and the Claude skill's zip carries it, each with the shul's
+  own URLs filled in (`skill/apiGuide.ts`). Keep it in step with `v1.ts`, then run `pnpm skill:gen`.
 - **Worker (`worker/`).** Plain router in `index.ts`; handlers in `shuls.ts`. D1 tables in `migrations/`. Writes use a
   revision check in one SQL statement (409 with the current record, like the accounts service's `app_data`). Auth: the
   app sends the Baderech bearer token, the worker checks it with `GET /api/auth/get-session` on the accounts Worker

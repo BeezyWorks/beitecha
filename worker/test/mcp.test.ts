@@ -323,6 +323,7 @@ describe('protocol', () => {
         'get_el_maleh',
         'list_notices',
         'get_bulletin_link',
+        'get_api_guide',
         'set_sponsor',
         'remove_sponsor',
         'add_notice',
@@ -354,6 +355,23 @@ describe('protocol', () => {
 })
 
 describe('which shul, and the connection', () => {
+  it('hands out the API guide with the shul’s own URLs, and its public reads work without a key', async () => {
+    const owner = user('owner')
+    const slug = await newShul(owner)
+    const r = await tool(owner, 'get_api_guide')
+    expect(r.isError).toBe(false)
+    expect(r.text).toContain(`${ORIGIN}/v1/shuls/${slug}/week`)
+    expect(r.text).not.toContain('YOUR-SHUL')
+    // Every read in the guide's table answers with no key.
+    const reads = r.text.split('## Changing things')[0]
+    const paths = [...reads.matchAll(/^\| `(\/[^`]+)`/gm)].map((m: RegExpMatchArray) => m[1])
+    expect(paths).toHaveLength(8)
+    for (const p of paths) {
+      const path = p.replace('from=&to=', '').replaceAll('YYYY-MM-DD', today())
+      expect((await call('GET', `/v1/shuls/${slug}${path}`)).status, path).toBe(200)
+    }
+  })
+
   it('gives the public bulletin link', async () => {
     const owner = user('owner')
     const slug = await newShul(owner, { enabled: true, defaultMode: 'publish' })

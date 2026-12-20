@@ -1,3 +1,4 @@
+import { apiGuide } from '../../../skill/apiGuide'
 import { SKILL_FILES } from '../../../skill/files.generated'
 import { makeZip } from './zip'
 
@@ -17,7 +18,7 @@ export function skillEntries({ key, slug, shulName, apiBase }: SkillOptions) {
   return [
     ...Object.entries(SKILL_FILES).map(([name, text]) => ({
       name: `${FOLDER}/${name}`,
-      data: enc.encode(text),
+      data: enc.encode(name === 'API.md' ? apiGuide(apiBase, slug) : text),
     })),
     { name: `${FOLDER}/config.json`, data: enc.encode(config) },
   ]

@@ -1,6 +1,6 @@
 ---
 name: beitecha
-description: Update the shul's schedule in Beitecha by talking. Use for anything about the shul's weekly updates - kiddush and other sponsorships, notices and announcements, minyan time changes or cancellations, one-time events and shiurim, yahrzeits, birthdays, anniversaries, and refuah shleimah names - and for questions about what is coming up this week.
+description: Update the shul's schedule in Beitecha by talking. Use for anything about the shul's weekly updates - kiddush and other sponsorships, notices and announcements, minyan time changes or cancellations, one-time events and shiurim, yahrzeits, birthdays, anniversaries, and refuah shleimah names - and for questions about what is coming up this week. Also use for showing the shul's times or zmanim on its website (Wix, WordPress, any code) or building on the Beitecha API.
 ---
 
 # Beitecha: update the shul's schedule
@@ -35,6 +35,13 @@ Writing:
 | `op --json '{"op": "..."}'` | Any other operation, exactly as the API defines it. |
 
 Names and text can be Hebrew; pass them as they are.
+
+## The shul's website, or other code
+
+To show davening times, zmanim or notices on a website, or to build anything on Beitecha's data, read `API.md` beside
+this file. Reading is a public JSON API that needs no key; the website calls it directly. Never put the key from
+config.json in a web page or in code you hand over: for code that makes changes, have them create a separate API key in
+Beitecha > Assistants & API.
 
 ## How to work
 

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const dir = dirname(fileURLToPath(import.meta.url))
-const names = ['SKILL.md', 'beitecha.py', 'README.md']
+const names = ['SKILL.md', 'API.md', 'beitecha.py', 'README.md']
 const body = names
   .map((n) => `  ${JSON.stringify(n)}: ${JSON.stringify(readFileSync(join(dir, n), 'utf8'))},`)
   .join('\n')

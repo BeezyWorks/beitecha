@@ -503,44 +503,53 @@ function Home({
   )
 }
 
-/** The day's sponsors and mazal tovs, taking turns on one line. */
+/** Who sponsored the announcements (or the day), one at a time. An event's sponsors are under Announcements. */
 function useTicker(notices: Notice[]) {
   const t = useT()
   const items = notices
-    .filter((n) => n.kind === 'sponsor' || n.kind === 'simcha')
+    .filter((n) => n.kind === 'sponsor' && !n.eventId)
     .map((n) => {
       const { name, why, written } = sponsorLines(t, n)
-      const text = written ?? why ?? ''
-      // Many are already written "Sponsored by…".
       return {
         id: n.id,
-        label: !name && /^sponsored/i.test(text) ? '' : t.noticeKind(n.kind),
+        label:
+          n.sponsors === 'notices' ? words(t.lang).announcementSponsor : t.noticeKind('sponsor'),
         name,
-        text,
+        text: written ?? why ?? '',
       }
     })
   const [turn, setTurn] = useState(0)
-  const [shown, setShown] = useState(true)
-  const count = items.length
-  useEffect(() => {
-    if (count < 2) return
-    let swap: ReturnType<typeof setTimeout>
-    const timer = setInterval(() => {
-      setShown(false)
-      swap = setTimeout(() => {
-        setTurn((n) => n + 1)
-        setShown(true)
-      }, 500)
-    }, TURN_MS)
-    return () => {
-      clearInterval(timer)
-      clearTimeout(swap)
-    }
-  }, [count])
-  return count ? { item: items[turn % count], shown } : undefined
+  return items.length
+    ? { item: items[turn % items.length], turn, onDone: () => setTurn((n) => n + 1) }
+    : undefined
 }
 
-function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
+const TICKER_LINE = 28
+/** The room for a sponsor's words. It never grows: what's longer rolls up through it. */
+const TICKER_ROOM = TICKER_LINE * 2
+const ROLL_AFTER_MS = 6000
+/** About three seconds a line. */
+const ROLL_MS_PER_PX = 110
+const FADE_MS = 450
+
+function Ticker({ item, turn, onDone }: NonNullable<ReturnType<typeof useTicker>>) {
+  const [shown, setShown] = useState(true)
+  const [rolled, setRolled] = useState(false)
+  const [tall, setTall] = useState(0)
+  const roll = Math.max(0, Math.round(tall) - TICKER_ROOM)
+  const done = useRef(onDone)
+  done.current = onDone
+  useEffect(() => {
+    setShown(true)
+    setRolled(false)
+    const stay = roll ? ROLL_AFTER_MS * 2 + roll * ROLL_MS_PER_PX : TURN_MS
+    const timers = [
+      setTimeout(() => setRolled(roll > 0), ROLL_AFTER_MS),
+      setTimeout(() => setShown(false), stay),
+      setTimeout(() => done.current(), stay + FADE_MS),
+    ]
+    return () => timers.forEach(clearTimeout)
+  }, [turn, item.id, roll])
   return (
     <View
       style={[
@@ -550,23 +559,31 @@ function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
           right: SIDE,
           bottom: 0,
           height: TICKER_H,
-          justifyContent: 'center',
           opacity: shown ? 1 : 0,
         },
-        eased('opacity', 450),
+        eased('opacity', FADE_MS),
       ]}
     >
-      {!!item.label && (
-        <Words size={22} bold color={INK.gold}>
-          {item.label}
-        </Words>
-      )}
-      <Words size={22} color={INK.soft} lines={2}>
-        {!!item.name && (
-          <Text style={{ color: INK.text, fontFamily: FACE_BOLD }}>{item.name} </Text>
-        )}
-        {item.text}
+      <Words size={22} bold color={INK.gold} lines={1}>
+        {item.label}
       </Words>
+      <View style={{ height: TICKER_ROOM, overflow: 'hidden' }}>
+        <View
+          key={turn}
+          onLayout={(e) => setTall(e.nativeEvent.layout.height)}
+          style={[
+            { transform: [{ translateY: rolled ? -roll : 0 }] },
+            web({ transition: rolled ? `transform ${roll * ROLL_MS_PER_PX}ms linear` : 'none' }),
+          ]}
+        >
+          <Words size={22} color={INK.soft} style={{ lineHeight: TICKER_LINE }}>
+            {!!item.name && (
+              <Text style={{ color: INK.text, fontFamily: FACE_BOLD }}>{item.name} </Text>
+            )}
+            {item.text}
+          </Words>
+        </View>
+      </View>
     </View>
   )
 }

@@ -109,6 +109,8 @@ export interface WeekProps {
   anniversarySettings?: OccasionSettings
   /** The week's zmanim table on the front. */
   zmanimTable: boolean
+  /** Which zmanim the table lists (`isZmanShown`); absent, all of them. */
+  zmanimShown?: (id: ZmanKey) => boolean
   /** The week's shiurim on the announcements side. */
   shiurim: boolean
   /** The week's weekday programs on the announcements side. */
@@ -193,7 +195,7 @@ export function TimesSide({ withNotices, ...week }: WeekProps & { withNotices: b
       <SpecialZmanimBlock groups={week.specialZmanim} />
       {withNotices && <Announcements {...week} />}
       <WeekdayGrid {...week} />
-      {week.zmanimTable && <ZmanimGrid days={days} hide={week} />}
+      {week.zmanimTable && <ZmanimGrid days={days} hide={week} shown={week.zmanimShown} />}
       <Stack grow />
       {withNotices && <Footer {...week} page={1} pages={1} />}
     </Stack>
@@ -240,7 +242,12 @@ export function sectionBlocks(
       : []),
     { key: 'weekdays', node: <WeekdayGrid {...week} /> },
     ...(week.zmanimTable
-      ? [{ key: 'zmanimTable' as const, node: <ZmanimGrid days={days} hide={week} /> }]
+      ? [
+          {
+            key: 'zmanimTable' as const,
+            node: <ZmanimGrid days={days} hide={week} shown={week.zmanimShown} />,
+          },
+        ]
       : []),
   ]
   return [...own, ...announcementBlocks(week, t)]
@@ -991,9 +998,17 @@ function dayRange(t: T, days: DaySchedule['weekday'][]) {
     .join(', ')
 }
 
-function ZmanimGrid({ days, hide }: { days: DaySchedule[]; hide?: HeadingHide }) {
+function ZmanimGrid({
+  days,
+  hide,
+  shown: pick,
+}: {
+  days: DaySchedule[]
+  hide?: HeadingHide
+  shown?: (id: ZmanKey) => boolean
+}) {
   const t = useT()
-  const shown = days.map((d) => zmanimList(d))
+  const shown = days.map((d) => zmanimList(d, pick))
   const ids = weekOrder(shown)
   const names = Object.assign({}, ...days.map((d) => d.zmanNames))
   return (

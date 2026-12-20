@@ -1,4 +1,4 @@
-import { addDays, type DisplaySetup } from '@beitecha/engine'
+import { addDays, type DisplaySetup, isZmanShown } from '@beitecha/engine'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 
@@ -6,6 +6,7 @@ import { Blackout } from '@/components/Blackout'
 import { ScaleToFit } from '@/components/ScaleToFit'
 import { ThemeRoot } from '@/components/ThemeRoot'
 import { LanguageProvider, makeT } from '@/features/luach/language'
+import { ZmanimShown } from '@/features/luach/zmanimShown'
 import { useDays } from '@/features/luach/useDays'
 import type { ShulFeed } from '@/lib/api'
 import { driftFor, isAsleep } from '../setup'
@@ -61,38 +62,40 @@ export function FrameDisplay({
   return (
     <ThemeRoot brandColor={feed.profile.brandColor} mode="light">
       <LanguageProvider language={t.lang} timeFormat={t.customTimeFormat} names={t.names}>
-        <View style={{ flex: 1, backgroundColor: INK.deep }}>
-          {known ? (
-            !asleep && (
-              <ScaleToFit
-                width={WIDTH}
-                height={height}
-                // An LCD doesn't burn in, and a nudge would bare the edge of a picture that fills the screen.
-                shift={setup.screen === 'oled' ? driftFor('oled', minutes) : undefined}
-              >
-                <Frame
-                  schedule={feed.schedule}
-                  setup={setup}
-                  days={days}
-                  minutes={minutes}
+        <ZmanimShown shown={isZmanShown(settings, setup.zmanim)}>
+          <View style={{ flex: 1, backgroundColor: INK.deep }}>
+            {known ? (
+              !asleep && (
+                <ScaleToFit
+                  width={WIDTH}
                   height={height}
-                />
-              </ScaleToFit>
-            )
-          ) : (
-            <NoClock language={t.lang} />
-          )}
-          {asleep && (
-            <Pressable
-              accessibilityLabel="Wake the screen"
-              disabled={locked}
-              onPress={() => setAwake(true)}
-              style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
-            >
-              <Blackout />
-            </Pressable>
-          )}
-        </View>
+                  // An LCD doesn't burn in, and a nudge would bare the edge of a picture that fills the screen.
+                  shift={setup.screen === 'oled' ? driftFor('oled', minutes) : undefined}
+                >
+                  <Frame
+                    schedule={feed.schedule}
+                    setup={setup}
+                    days={days}
+                    minutes={minutes}
+                    height={height}
+                  />
+                </ScaleToFit>
+              )
+            ) : (
+              <NoClock language={t.lang} />
+            )}
+            {asleep && (
+              <Pressable
+                accessibilityLabel="Wake the screen"
+                disabled={locked}
+                onPress={() => setAwake(true)}
+                style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+              >
+                <Blackout />
+              </Pressable>
+            )}
+          </View>
+        </ZmanimShown>
       </LanguageProvider>
     </ThemeRoot>
   )

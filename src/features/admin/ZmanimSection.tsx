@@ -3,7 +3,6 @@ import {
   FAST_ENDS_PRESETS,
   type SelichosMinhag,
   type ShulSettings,
-  ZMAN_IDS,
   type ZmanKey,
 } from '@beitecha/engine'
 import React from 'react'
@@ -15,7 +14,6 @@ import { Select } from '@/components/Select'
 import { findPlace } from '@/lib/geocode'
 import { CustomZmanimCard } from './CustomZmanimCard'
 import { RavCard } from './RavCard'
-import { zmanLabel } from './forms'
 import { SectionPage } from './SectionPage'
 import { useAdmin } from './store'
 
@@ -26,7 +24,6 @@ export function ZmanimSection({ slug }: { slug: string }) {
   if (!schedule) return null
   const { location } = schedule.settings
   const zmanim = schedule.settings.zmanim ?? {}
-  const hidden = zmanim.hidden ?? []
   // A custom zman standing in for a built-in makes that zman's own field here mean nothing.
   const replaced = (id: ZmanKey) => !!zmanim.custom?.some((c) => c.replaces === id)
   const underCustom = (name: string) => (
@@ -264,27 +261,6 @@ export function ZmanimSection({ slug }: { slug: string }) {
             onChange={(elevation) => setLocation({ elevation })}
           />
         )}
-        <Stack gap="sm">
-          <Text variant="label" color={SemanticColor.TextSecondary}>
-            Show these zmanim
-          </Text>
-          {[...ZMAN_IDS, ...(zmanim.custom ?? []).filter((c) => !c.replaces).map((c) => c.id)].map(
-            (id: ZmanKey) => (
-              <Stack key={id} direction="row" align="center" gap="md">
-                <Stack grow width={0}>
-                  <Text variant="body">{zmanLabel(id, zmanim.custom)}</Text>
-                </Stack>
-                <ToggleSwitch
-                  value={!hidden.includes(id)}
-                  onValueChange={(on) =>
-                    setZmanim({ hidden: on ? hidden.filter((h) => h !== id) : [...hidden, id] })
-                  }
-                  accessibilityLabel={`Show ${zmanLabel(id, zmanim.custom)}`}
-                />
-              </Stack>
-            ),
-          )}
-        </Stack>
       </Card>
 
       <Card gap="md">

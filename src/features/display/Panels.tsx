@@ -9,12 +9,12 @@ import {
   type ZmanId,
   type ZmanKey,
   weekdayOf,
-  zmanimList,
 } from '@beitecha/engine'
 import React, { useEffect, useState } from 'react'
 
 import { ShrinkToFit } from '@/components/ShrinkToFit'
 import { useT } from '@/features/luach/language'
+import { useZmanimList } from '@/features/luach/zmanimShown'
 import {
   shabbosGroups,
   type InlineZman,
@@ -291,7 +291,7 @@ export function Zmanim({
   grow?: boolean
 }) {
   const t = useT()
-  const list = zmanimList(day)
+  const list = useZmanimList(day)
   const size = Math.ceil(list.length / columns)
   const chunks = Array.from({ length: columns }, (_, k) => list.slice(k * size, (k + 1) * size))
   const column = (items: typeof list) => (

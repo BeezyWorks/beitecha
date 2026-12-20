@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { dayInfo, zmanimFor } from '../day'
 import { specialZmanim } from '../special'
-import { zmanimForDay } from '../labels'
+import { isZmanShown, zmanimForDay } from '../labels'
 import { addDays, hostDate } from '../dates'
 import {
   CA_HOLIDAYS,
@@ -505,6 +505,21 @@ describe('time zones', () => {
     expect(day.zmanim.sunset).toBeUndefined()
     expect(day.zmanim.sunrise).toBeDefined()
     expect(new Calendar(hidden).zmanimOn('2026-10-21').sunset).toBeDefined()
+  })
+
+  it('gives a screen every zman to pick from, by its own list or the shul\'s', () => {
+    const hidden: Schedule = {
+      ...sampleSchedule,
+      settings: { ...sampleSchedule.settings, zmanim: { hidden: ['sofZmanShma'] } },
+    }
+    const day = new Calendar(hidden).day('2026-10-21', { allZmanim: true })
+    expect(day.zmanim.sofZmanShma).toBeDefined()
+    const ids = (shown?: (id: string) => boolean) => zmanimList(day, shown).map((z) => z.id)
+    // Without a list of its own a screen follows what the Siddur's page hides.
+    expect(ids(isZmanShown(hidden.settings))).not.toContain('sofZmanShma')
+    expect(ids(isZmanShown(hidden.settings))).toContain('sunset')
+    // With one, it lists exactly those, hidden or not.
+    expect(ids(isZmanShown(hidden.settings, ['sofZmanShma']))).toEqual(['sofZmanShma'])
   })
 })
 

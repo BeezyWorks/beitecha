@@ -25,6 +25,7 @@ import { FramePreview } from './FramePreview'
 import { LinksEditor } from './NoticesTab'
 import { SectionPage } from './SectionPage'
 import { useAdmin } from './store'
+import { ZmanimPicker } from './ZmanimPicker'
 
 const BLOCKS: Record<DisplayBlock, { label: string; help: string }> = {
   next: { label: 'Next minyan', help: 'The big card with the next minyan and how long until it.' },
@@ -178,6 +179,7 @@ function SetupCard({
   onDelete: () => void
 }) {
   const frame = setup.kind === 'frame'
+  const [pickZmanim, setPickZmanim] = React.useState(false)
   const oled = setup.screen === 'oled'
   const sleep = setup.sleep ?? 'auto'
   const hours = typeof sleep === 'object' ? sleep : { from: SLEEP_FROM, to: SLEEP_TO }
@@ -292,6 +294,36 @@ function SetupCard({
           </Text>
         )}
       </Stack>
+
+      {setup.blocks?.zmanim !== false && (
+        <Stack gap="sm">
+          <Stack direction="row" align="center" gap="md">
+            <Stack grow width={0}>
+              <Text variant="label" color={SemanticColor.TextSecondary}>
+                Zmanim listed
+              </Text>
+              <Text variant="caption" color={SemanticColor.TextSecondary}>
+                {setup.zmanim
+                  ? 'This screen’s own list.'
+                  : 'Same as the Siddur page, until you change it here.'}
+              </Text>
+            </Stack>
+            <Button
+              variant="outline"
+              size="sm"
+              title={pickZmanim ? 'Done' : 'Choose'}
+              onPress={() => setPickZmanim(!pickZmanim)}
+            />
+          </Stack>
+          {pickZmanim && (
+            <ZmanimPicker
+              settings={schedule.settings}
+              own={setup.zmanim}
+              onChange={(zmanim) => onChange({ zmanim })}
+            />
+          )}
+        </Stack>
+      )}
 
       {!frame && (
         <Stack gap="xs">

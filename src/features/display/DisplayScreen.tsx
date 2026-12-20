@@ -6,6 +6,7 @@ import {
   startOfWeek,
   yahrzeitsBetween,
   type DisplaySetup,
+  isZmanShown,
 } from '@beitecha/engine'
 import React from 'react'
 
@@ -14,6 +15,7 @@ import { Centered } from '@/components/Centered'
 import { usePageTitle } from '@/components/PageTitle'
 import { ScaleToFit } from '@/components/ScaleToFit'
 import { ThemeRoot } from '@/components/ThemeRoot'
+import { ZmanimShown } from '@/features/luach/zmanimShown'
 import { LanguageProvider, makeT } from '@/features/luach/language'
 import { useDays } from '@/features/luach/useDays'
 import { useShulClock } from '@/features/luach/useShulClock'
@@ -73,44 +75,46 @@ function Monitor({ slug, feed, setup }: { slug: string; feed: ShulFeed; setup: D
   return (
     <ThemeRoot brandColor={feed.profile.brandColor} mode={mode}>
       <LanguageProvider language={t.lang} timeFormat={t.customTimeFormat} names={t.names}>
-        <Stack fill background={SemanticColor.SurfaceBackground}>
-          <ScaleToFit width={width} height={height} shift={driftFor(setup.screen, minutes)}>
-            {days[0] && !asleep && (
-              <Board
-                name={feed.profile.name}
-                slug={slug}
-                setup={setup}
-                yesterday={yesterday}
-                days={days}
-                minutes={minutes}
-                notices={notices}
-                categories={feed.schedule.settings.noticeCategories}
-                cholim={feed.schedule.cholim ?? []}
-                yahrzeits={yahrzeitsBetween(
-                  feed.schedule.yahrzeits,
-                  days[0].date,
-                  addDays(days[0].date, (feed.schedule.settings.yahrzeits?.days ?? 7) - 1),
-                )}
-                yahrzeitSettings={feed.schedule.settings.yahrzeits}
-                birthdays={occasionsBetween(
-                  feed.schedule.birthdays,
-                  days[0].date,
-                  addDays(days[0].date, (feed.schedule.settings.birthdays?.days ?? 7) - 1),
-                )}
-                birthdaySettings={feed.schedule.settings.birthdays}
-                anniversaries={occasionsBetween(
-                  feed.schedule.anniversaries,
-                  days[0].date,
-                  addDays(days[0].date, (feed.schedule.settings.anniversaries?.days ?? 7) - 1),
-                )}
-                anniversarySettings={feed.schedule.settings.anniversaries}
-                shabbosZmanim={feed.schedule.settings.print?.shabbosZmanim}
-                specialZmanim={specialZmanim(startOfWeek(days[0].date), feed.schedule.settings)}
-              />
-            )}
-          </ScaleToFit>
-          {asleep && <Blackout />}
-        </Stack>
+        <ZmanimShown shown={isZmanShown(settings, setup.zmanim)}>
+          <Stack fill background={SemanticColor.SurfaceBackground}>
+            <ScaleToFit width={width} height={height} shift={driftFor(setup.screen, minutes)}>
+              {days[0] && !asleep && (
+                <Board
+                  name={feed.profile.name}
+                  slug={slug}
+                  setup={setup}
+                  yesterday={yesterday}
+                  days={days}
+                  minutes={minutes}
+                  notices={notices}
+                  categories={feed.schedule.settings.noticeCategories}
+                  cholim={feed.schedule.cholim ?? []}
+                  yahrzeits={yahrzeitsBetween(
+                    feed.schedule.yahrzeits,
+                    days[0].date,
+                    addDays(days[0].date, (feed.schedule.settings.yahrzeits?.days ?? 7) - 1),
+                  )}
+                  yahrzeitSettings={feed.schedule.settings.yahrzeits}
+                  birthdays={occasionsBetween(
+                    feed.schedule.birthdays,
+                    days[0].date,
+                    addDays(days[0].date, (feed.schedule.settings.birthdays?.days ?? 7) - 1),
+                  )}
+                  birthdaySettings={feed.schedule.settings.birthdays}
+                  anniversaries={occasionsBetween(
+                    feed.schedule.anniversaries,
+                    days[0].date,
+                    addDays(days[0].date, (feed.schedule.settings.anniversaries?.days ?? 7) - 1),
+                  )}
+                  anniversarySettings={feed.schedule.settings.anniversaries}
+                  shabbosZmanim={feed.schedule.settings.print?.shabbosZmanim}
+                  specialZmanim={specialZmanim(startOfWeek(days[0].date), feed.schedule.settings)}
+                />
+              )}
+            </ScaleToFit>
+            {asleep && <Blackout />}
+          </Stack>
+        </ZmanimShown>
       </LanguageProvider>
     </ThemeRoot>
   )

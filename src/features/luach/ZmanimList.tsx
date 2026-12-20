@@ -1,8 +1,9 @@
 import { SemanticColor, Stack, Text } from '@beezyworks/design'
-import { type DaySchedule, zmanimList } from '@beitecha/engine'
+import { type DaySchedule } from '@beitecha/engine'
 import React from 'react'
 
 import { useT } from './language'
+import { useZmanimList } from './zmanimShown'
 
 export function ZmanimList({
   day,
@@ -13,9 +14,10 @@ export function ZmanimList({
 }) {
   const big = size === 'display'
   const t = useT()
+  const list = useZmanimList(day)
   return (
     <Stack gap={big ? 'xs' : 'none'}>
-      {zmanimList(day).map(({ id, name, minutes: m }) => (
+      {list.map(({ id, name, minutes: m }) => (
         <Stack key={id} direction="row" align="center" gap="sm" paddingVertical="xs">
           <Text variant={big ? 'titleLarge' : 'body'} color={SemanticColor.TextSecondary}>
             {t.text(name)}

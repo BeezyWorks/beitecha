@@ -10,6 +10,7 @@ import {
   noticeOnBulletin,
   type ShulContact,
   type ShulProfile,
+  isZmanShown,
   ZMAN_LABELS,
   type ZmanId,
   type ZmanKey,
@@ -83,6 +84,7 @@ export function useWeek(
         : [],
       anniversarySettings: schedule.settings.anniversaries,
       zmanimTable: on(print.zmanimTable),
+      zmanimShown: isZmanShown(schedule.settings, print.zmanim),
       shiurim: on(print.shiurim),
       programs: on(print.programs),
       specialZmanim: on(print.specialZmanim)

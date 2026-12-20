@@ -29,6 +29,10 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
     as these (`features/rabbi/shitos.ts`); don't add a second way to say a shitah. Rules
     use them as `{ zman: id }`; a day carries their names in `zmanNames`, and `zmanimList(day)` lists all shown
     zmanim in time order (old Siddur builds use `zmanimForDay` and simply don't show them).
+  - **Which zmanim a screen lists is the screen's own** (`DisplaySetup.zmanim` per display and frame, `print.zmanim` for the
+    bulletin's table; absent = follow `zmanim.hidden`, which is the Siddur page's and the ICS feed's list, edited under
+    Shul settings). `useDays` computes days with every zman (`allZmanim`); each screen picks with `isZmanShown`, and
+    the panels read it through `ZmanimShown` / `useZmanimList`. The Zmanim page only defines zmanim.
   - **Event details for the Siddur's Shul tab** are set once, never weekly: `category` (program/meal) and `audience`
     sit beside `kind` (old clients only know `kind`) and are guessed from the name when unset (`categories.ts`);
     a time hung on a minyan is said by it ("after Maariv", `Occurrence.relative`) unless the rule says otherwise.

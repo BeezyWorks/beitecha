@@ -8,7 +8,6 @@ import {
   specialZmanim,
   startOfWeek,
   yahrzeitsBetween,
-  zmanimList,
   type DateString,
   type DaySchedule,
   type Minutes,
@@ -20,6 +19,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
+import { useZmanimList } from '@/features/luach/zmanimShown'
 import { occasionList, rememberedHeading, yahrzeitList } from '@/features/luach/remembered'
 import { holy } from '../setup'
 import { INK, keyStyle, SIDE, web } from './look'
@@ -242,7 +242,8 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
   const rowsOf = useRows()
   const [picked, setPicked] = useState(0)
   const day = days[picked] ?? days[0]
-  const listed: Row[] = zmanimList(day).map((z) => rowsOf.zman(z.id, z.minutes, z.name))
+  const list = useZmanimList(day)
+  const listed: Row[] = list.map((z) => rowsOf.zman(z.id, z.minutes, z.name))
   const special = specialZmanim(startOfWeek(day.date), schedule.settings)
     .flatMap((g) => g.rows)
     .filter((r) => r.date === day.date)

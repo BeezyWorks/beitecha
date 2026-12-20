@@ -56,19 +56,33 @@ export function zmanimForDay(tags: DayTag[]): ZmanId[] {
   return list
 }
 
+/** Custom zmanim the rav's shitos count from; never listed anywhere. */
+export const INTERNAL_ZMANIM: ZmanKey[] = ['mgaAlos', 'mgaTzeis']
+
+/**
+ * Whether a screen lists a zman: by its own list (`DisplaySetup.zmanim`, `PrintSettings.zmanim`) when it has one,
+ * otherwise all but what the shul hides from the Siddur's page (`settings.zmanim.hidden`). Use on days from
+ * `Calendar.day(…, { allZmanim: true })`.
+ */
+export function isZmanShown(settings: { zmanim?: { hidden?: ZmanKey[] } }, own?: ZmanKey[]): (id: ZmanKey) => boolean {
+  if (own) return (id) => own.includes(id)
+  const hidden = settings.zmanim?.hidden ?? []
+  return (id) => !hidden.includes(id) && !INTERNAL_ZMANIM.includes(id)
+}
+
 /**
  * A day's zmanim to show, in order: the built-ins `zmanimForDay` picks and the shul's custom ones, by time (a
  * built-in first on a tie), each with its name. Ones the shul hides, or that the day doesn't have, are left out.
  */
-export function zmanimList(day: Pick<DaySchedule, 'tags' | 'zmanim' | 'zmanNames'>): { id: ZmanKey; name: Localized; minutes: Minutes }[] {
+export function zmanimList(day: Pick<DaySchedule, 'tags' | 'zmanim' | 'zmanNames'>, shown?: (id: ZmanKey) => boolean): { id: ZmanKey; name: Localized; minutes: Minutes }[] {
   const out: { id: ZmanKey; name: Localized; minutes: Minutes }[] = []
   for (const id of zmanimForDay(day.tags)) {
     const minutes = day.zmanim[id]
-    if (minutes !== undefined) out.push({ id, name: ZMAN_LABELS[id], minutes })
+    if (minutes !== undefined && (!shown || shown(id))) out.push({ id, name: ZMAN_LABELS[id], minutes })
   }
   for (const [id, name] of Object.entries(day.zmanNames ?? {})) {
     const minutes = day.zmanim[id]
-    if (minutes !== undefined) out.push({ id, name, minutes })
+    if (minutes !== undefined && (!shown || shown(id))) out.push({ id, name, minutes })
   }
   return out.sort((a, b) => a.minutes - b.minutes)
 }

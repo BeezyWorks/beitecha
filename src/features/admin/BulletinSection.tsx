@@ -36,6 +36,7 @@ import { BulletinBandCard } from './BulletinBandCard'
 import { BulletinCard } from './BulletinCard'
 import { BulletinDaysCard } from './BulletinDaysCard'
 import { BulletinZmanimCard } from './BulletinZmanimCard'
+import { ZmanimPicker } from './ZmanimPicker'
 import { CopyLinkButton } from './CopyLinkButton'
 import { CollapsibleCard } from './CollapsibleCard'
 import { SectionHeader } from './SectionPage'
@@ -241,6 +242,24 @@ export function BulletinSection({ slug }: { slug: string }) {
           settings={schedule.settings}
           onChange={(settings) => setSchedule({ ...schedule, settings })}
         />
+        <CollapsibleCard id="bulletin-card-zmanim-table" title="Zmanim table">
+          <Text variant="caption" color={SemanticColor.TextSecondary}>
+            The zmanim in the week’s table on the front. Lobby displays have their own lists.
+          </Text>
+          <ZmanimPicker
+            settings={schedule.settings}
+            own={schedule.settings.print?.zmanim}
+            onChange={(zmanim) =>
+              setSchedule({
+                ...schedule,
+                settings: {
+                  ...schedule.settings,
+                  print: { ...schedule.settings.print, zmanim },
+                },
+              })
+            }
+          />
+        </CollapsibleCard>
         <BulletinCard
           settings={schedule.settings}
           events={schedule.events}

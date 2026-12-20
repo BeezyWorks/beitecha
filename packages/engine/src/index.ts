@@ -56,6 +56,8 @@ export {
   weekdayShort,
   zmanimForDay,
   zmanimList,
+  isZmanShown,
+  INTERNAL_ZMANIM,
 } from './labels'
 export { nusachNotes, type NusachNote } from './nusach'
 export { specialZmanim, type SpecialZman, type SpecialZmanimGroup } from './special'

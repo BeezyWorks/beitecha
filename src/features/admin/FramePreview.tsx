@@ -6,6 +6,7 @@ import {
   type DisplaySetup,
   type Minutes,
   type Schedule,
+  isZmanShown,
 } from '@beitecha/engine'
 import React, { useMemo, useState } from 'react'
 import { View } from 'react-native'
@@ -15,6 +16,7 @@ import { Frame } from '@/features/display/frame/Frame'
 import { WIDTH } from '@/features/display/frame/look'
 import { erev, holy } from '@/features/display/setup'
 import { LanguageProvider, makeT } from '@/features/luach/language'
+import { ZmanimShown } from '@/features/luach/zmanimShown'
 
 const HEIGHT = 1280
 const SCALE = 0.42
@@ -28,7 +30,7 @@ export function FramePreview({ schedule, setup }: { schedule: Schedule; setup: D
   const today = todayIn(schedule.settings.location.timeZone)
   const { days, minutes } = useMemo(() => {
     const calendar = new Calendar(schedule)
-    const ahead = calendar.range(today, 12)
+    const ahead = calendar.range(today, 12, { allZmanim: true })
     const holyAt = Math.max(
       1,
       ahead.findIndex((d, i) => i > 0 && holy(d) && !holy(ahead[i - 1])),
@@ -42,7 +44,7 @@ export function FramePreview({ schedule, setup }: { schedule: Schedule; setup: D
       shabbos: [holyAt, 10 * 60],
     }
     const [i, m] = at[when]
-    return { days: calendar.range(addDays(today, i - 1), 10), minutes: m }
+    return { days: calendar.range(addDays(today, i - 1), 10, { allZmanim: true }), minutes: m }
   }, [schedule, today, when])
   const { settings } = schedule
   const t = makeT(settings.language, settings.timeFormat, settings.names)
@@ -77,14 +79,16 @@ export function FramePreview({ schedule, setup }: { schedule: Schedule; setup: D
           }}
         >
           <LanguageProvider language={t.lang} timeFormat={t.customTimeFormat} names={t.names}>
-            <Frame
-              key={when}
-              schedule={schedule}
-              setup={setup}
-              days={days}
-              minutes={minutes}
-              height={HEIGHT}
-            />
+            <ZmanimShown shown={isZmanShown(settings, setup.zmanim)}>
+              <Frame
+                key={when}
+                schedule={schedule}
+                setup={setup}
+                days={days}
+                minutes={minutes}
+                height={HEIGHT}
+              />
+            </ZmanimShown>
           </LanguageProvider>
         </View>
       </View>

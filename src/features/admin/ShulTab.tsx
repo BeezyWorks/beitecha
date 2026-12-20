@@ -7,6 +7,7 @@ import { Segments } from '@/components/Segments'
 import { LocalHolidaysCard } from './LocalHolidaysCard'
 import { SectionPage } from './SectionPage'
 import { TimeFormatCard } from './TimeFormatCard'
+import { listableZmanim, ZmanimPicker } from './ZmanimPicker'
 import { useAdmin } from './store'
 
 /** The shul's name and look, its language, language and local holidays; saved from the save bar. */
@@ -104,6 +105,35 @@ export function ShulTab() {
             you haven’t given in Hebrew stay in English.
           </Text>
         </Stack>
+      </Card>
+
+      <Card gap="md">
+        <Text variant="sectionHeader">Zmanim on the Siddur page</Text>
+        <Text variant="caption" color={SemanticColor.TextSecondary}>
+          What the shul’s page in the Siddur and the calendar feed list. Lobby displays and the
+          bulletin start from this and can have their own lists. Rules can still use any zman.
+        </Text>
+        <ZmanimPicker
+          settings={schedule.settings}
+          own={listableZmanim(schedule.settings).filter(
+            (id) => !schedule.settings.zmanim?.hidden?.includes(id),
+          )}
+          onChange={(shown) => {
+            const keep = shown ?? listableZmanim(schedule.settings)
+            const hidden = listableZmanim(schedule.settings).filter((id) => !keep.includes(id))
+            // The rav's helper zmanim stay hidden whatever is picked here.
+            const helpers = (schedule.settings.zmanim?.hidden ?? []).filter(
+              (id) => !listableZmanim(schedule.settings).includes(id),
+            )
+            setSettings({
+              ...schedule.settings,
+              zmanim: {
+                ...schedule.settings.zmanim,
+                hidden: [...hidden, ...helpers].length ? [...hidden, ...helpers] : undefined,
+              },
+            })
+          }}
+        />
       </Card>
 
       <Card gap="md">

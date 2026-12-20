@@ -1,7 +1,6 @@
 import {
   specialZmanim,
   startOfWeek,
-  zmanimList,
   type DaySchedule,
   type DisplayBlock,
   type DisplaySetup,
@@ -14,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View, type TextStyle } from 'react-native'
 
 import { useT } from '@/features/luach/language'
+import { useZmanimList } from '@/features/luach/zmanimShown'
 import { blockOn, holy } from '../setup'
 import { Dial, DialPlace, type DialSize } from './Dial'
 import { HolyPages } from './HolyPages'
@@ -276,7 +276,7 @@ function Heading({
   // On a holy day with a name of its own the parsha is only next week's, or is at the head of the list below.
   const called = size === 'holy' && names.length > 1 ? names.filter((n) => n !== parsha) : names
   const what = fast ? fast.title : called.slice(0, 2).join(', ')
-  const next = zmanimList(today).find((z) => z.minutes > minutes)
+  const next = useZmanimList(today).find((z) => z.minutes > minutes)
   const layer = (shown: boolean) => [
     { position: 'absolute' as const, top: 0, opacity: shown ? 1 : 0 },
     // Out at once, in once the dial has made room.

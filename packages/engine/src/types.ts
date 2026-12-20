@@ -46,7 +46,11 @@ export interface ZmanimSettings {
   hoursAtSeaLevel?: boolean
   /** Mincha gedola is never less than 30 clock minutes after chatzos. */
   minchaGedola30?: boolean
-  /** Zmanim the shul doesn't show on the display, public page or ICS (built-in or custom). Rules can still use them. */
+  /**
+   * Zmanim the Siddur's shul page and the ICS feed leave out (built-in or custom), and what the lobby displays and the
+   * bulletin start from until they have a list of their own (`DisplaySetup.zmanim`, `PrintSettings.zmanim`).
+   * Rules can still use them.
+   */
   hidden?: ZmanKey[]
   /** The shul's own zmanim, beside the built-in ones. */
   custom?: CustomZman[]
@@ -230,6 +234,8 @@ export interface DisplaySetup {
    * before the next day's first. `off`, or set hours in the shul's time (`from` may be after `to`, past midnight).
    */
   sleep?: 'auto' | 'off' | { from: Minutes; to: Minutes }
+  /** The zmanim this screen lists, built-in or custom. Absent: all but `settings.zmanim.hidden`. */
+  zmanim?: ZmanKey[]
 }
 
 /** Which of a yahrzeit's names are shown: the Hebrew name ("Menachem ben Maimon"), the display name ("Menachem Kohen"), or both. */
@@ -440,6 +446,8 @@ export interface PrintSettings {
    * when `zmanim.hidden`). Default candle lighting and havdalah.
    */
   shabbosZmanim?: { friday: ZmanKey[]; shabbos: ZmanKey[] }
+  /** The zmanim the week's zmanim table lists. Absent: all but `settings.zmanim.hidden`. */
+  zmanim?: ZmanKey[]
 }
 
 /** The zmanim the printed week lists among Friday night's and Shabbos day's minyanim. */

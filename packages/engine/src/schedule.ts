@@ -5,6 +5,7 @@ import { LocalHolidays } from './local'
 import { effectiveHolidays } from './localPresets'
 import { guessAudience, guessCategory } from './categories'
 import { tefilaName } from './tefilos'
+import { INTERNAL_ZMANIM } from './labels'
 import type {
   Anchor,
   Condition,
@@ -422,8 +423,9 @@ export class Calendar {
   }
 
   /** The zmanim to display: all but the ones the shul hides. Rules can still anchor on a hidden one. */
-  private shownZmanim(date: DateString): ZmanTimes {
-    const hidden = this.schedule.settings.zmanim?.hidden
+  private shownZmanim(date: DateString, all?: boolean): ZmanTimes {
+    // A screen with a list of its own wants them all and picks (`isZmanShown`); only the shul's helpers stay out.
+    const hidden = all ? INTERNAL_ZMANIM : this.schedule.settings.zmanim?.hidden
     if (!hidden?.length) return this.zmanimOn(date)
     const out = { ...this.zmanimOn(date) }
     for (const id of hidden) delete out[id]
@@ -436,9 +438,13 @@ export class Calendar {
     return shown.length ? Object.fromEntries(shown.map((c) => [c.id, customZmanName(c)])) : undefined
   }
 
-  day(date: DateString, opts?: { includeInternal?: boolean }): DaySchedule {
+  /**
+   * `allZmanim`: keep the zmanim the shul hides from the Siddur's page and the feed, for a screen that lists its own
+   * (`isZmanShown`). Without it a day has exactly what those show.
+   */
+  day(date: DateString, opts?: { includeInternal?: boolean; allZmanim?: boolean }): DaySchedule {
     const info = this.info(date)
-    const zmanim = this.shownZmanim(date)
+    const zmanim = this.shownZmanim(date, opts?.allZmanim)
     const zmanNames = this.zmanNames(zmanim)
     return {
       date,
@@ -455,7 +461,7 @@ export class Calendar {
     }
   }
 
-  range(from: DateString, days: number, opts?: { includeInternal?: boolean }): DaySchedule[] {
+  range(from: DateString, days: number, opts?: { includeInternal?: boolean; allZmanim?: boolean }): DaySchedule[] {
     return Array.from({ length: days }, (_, i) => this.day(addDays(from, i), opts))
   }
 }

@@ -1,15 +1,15 @@
-import { Button, Card, SemanticColor, Stack, Text } from '@beezyworks/design'
+import { Button, SemanticColor, Stack, Text } from '@beezyworks/design'
 import React, { useCallback, useEffect, useState } from 'react'
 
 import { describeAnswers, readAnswers } from '@/features/rabbi/answers'
 import { OCCASIONS, buildMinyanim } from '@/features/rabbi/minyanim'
 import { applyZmanAnswers } from '@/features/rabbi/zmanQuestions'
 import { api, type RavLink } from '@/lib/api'
-import { SectionPage } from './SectionPage'
+import { CollapsibleCard } from './CollapsibleCard'
 import { useAdmin } from './store'
 
-/** Send the rav a link, then put what he answers into the schedule; saved from the save bar. */
-export function RavSection({ slug }: { slug: string }) {
+/** A setup wizard for the zmanim and minyanim: send the rav a link, then put what he answers into the schedule; saved from the save bar. */
+export function RavCard({ slug }: { slug: string }) {
   const { schedule, setSchedule } = useAdmin()
   const [link, setLink] = useState<RavLink | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,11 +31,12 @@ export function RavSection({ slug }: { slug: string }) {
   const skipped = answers ? OCCASIONS.filter((o) => !answers.minyanim[o.id]) : []
 
   return (
-    <SectionPage
-      title="Ask the rav"
-      intro="Send him this link. He taps through the zmanim and davening times, with no sign-in, and his answers come back here. Nothing changes until you use them and save."
-    >
-      <Card gap="md">
+    <CollapsibleCard id="zmanim-rav" title="Set up with your rav">
+      <Text variant="body" color={SemanticColor.TextSecondary}>
+        Send him this link. He taps through the zmanim and davening times, with no sign-in, and his
+        answers come back here. Nothing changes until you use them and save.
+      </Text>
+      <Stack gap="md">
         {!!url && <Text variant="body">{url}</Text>}
         {!!error && (
           <Text variant="body" color={SemanticColor.TextDanger}>
@@ -50,10 +51,10 @@ export function RavSection({ slug }: { slug: string }) {
           />
           <Button title="Check for his answers" variant="outline" onPress={load} />
         </Stack>
-      </Card>
+      </Stack>
 
       {answers && (
-        <Card gap="md">
+        <Stack gap="md">
           <Text variant="sectionHeader">
             His answers, {sent ? new Date(sent).toLocaleDateString() : ''}
           </Text>
@@ -117,8 +118,8 @@ export function RavSection({ slug }: { slug: string }) {
               }
             />
           </Stack>
-        </Card>
+        </Stack>
       )}
-    </SectionPage>
+    </CollapsibleCard>
   )
 }

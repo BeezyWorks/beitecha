@@ -14,12 +14,13 @@ import { Segments } from '@/components/Segments'
 import { Select } from '@/components/Select'
 import { findPlace } from '@/lib/geocode'
 import { CustomZmanimCard } from './CustomZmanimCard'
+import { RavCard } from './RavCard'
 import { zmanLabel } from './forms'
 import { SectionPage } from './SectionPage'
 import { useAdmin } from './store'
 
 /** Where the shul is and whose zmanim it keeps; saved from the save bar. */
-export function ZmanimSection() {
+export function ZmanimSection({ slug }: { slug: string }) {
   const { schedule, setSchedule, profile } = useAdmin()
   const [lookup, setLookup] = React.useState<{ busy?: boolean; note?: string }>({})
   if (!schedule) return null

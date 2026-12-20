@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { splitSponsor } from '../src/sponsor'
+import { splitSponsor, splitSponsors } from '../src/sponsor'
 
 const split = (line: string, labelled?: boolean) => {
   const { sponsoredBy, dedication } = splitSponsor(line, labelled)
@@ -36,6 +36,25 @@ describe('splitSponsor', () => {
       'In honor of a Bat Mitzvah.',
     ])
     expect(split('Sponsored by Young Aleph.', true)).toEqual(['Young Aleph', undefined])
+  })
+  it('parts two sponsors, each with their own dedication', () => {
+    const line = 'Sponsored by Aleph & Beis in memory of Gimmel, Dalet, and by Hey & Vav.'
+    expect(splitSponsors(line, true)).toMatchObject([
+      { sponsoredBy: 'Aleph & Beis', dedication: 'In memory of Gimmel, Dalet' },
+      { sponsoredBy: 'Hey & Vav' },
+    ])
+    expect(splitSponsors(line, true)[1].dedication).toBeUndefined()
+    expect(
+      splitSponsors(
+        'Co-sponsored by the Alephs in honor of Beis. Mazal Tov! And by Gimmel with sincere thanks to all.',
+        true,
+      ),
+    ).toMatchObject([
+      { sponsoredBy: 'the Alephs', dedication: 'In honor of Beis. Mazal Tov!' },
+      { sponsoredBy: 'Gimmel', dedication: 'With sincere thanks to all.' },
+    ])
+    const unsure = 'Sponsored by Aleph in honor of Beis, loved by friends and by family.'
+    expect(splitSponsors(unsure, true)).toEqual([{ line: unsure }])
   })
   it('leaves whole what it cannot part safely', () => {
     const whole = [undefined, undefined]

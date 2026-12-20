@@ -2,6 +2,7 @@
 import { todayIn, type Entry, type Notice, type Operation, type Schedule } from '@beitecha/engine'
 
 import type { Bulletin } from './parse'
+import { splitSponsors } from './sponsor'
 import { plan, said, type Change } from './plan'
 
 export interface Api {
@@ -71,8 +72,15 @@ export async function publish(api: Api, bulletin: Bulletin, memory: Memory): Pro
 }
 
 export function report(bulletin: Bulletin, outcome: Outcome): { subject: string; body: string } {
+  const unparted = [
+    ...bulletin.announcementSponsors.map((line) => ({ what: 'Announcement sponsor', line })),
+    ...bulletin.sponsorships.map((s) => ({ what: s.label, line: s.text, labelled: true })),
+  ]
+    .filter(({ line, ...s }) => !splitSponsors(line, 'labelled' in s)[0].sponsoredBy)
+    .map(({ what, line }) => `${what}: ${line}`)
   const sections: [string, string[]][] = [
     ['Not added', outcome.skipped],
+    ['As written, since the sponsor and dedication could not be told apart', unparted],
     ['Waiting for approval', outcome.waiting],
     ['Added', outcome.added],
     ['Updated', outcome.updated],

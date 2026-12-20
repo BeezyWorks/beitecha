@@ -8,7 +8,7 @@ import {
 } from '@beitecha/engine'
 
 import type { Bulletin, NewsItem } from './parse'
-import { splitSponsor, type SponsorLine } from './sponsor'
+import { splitSponsor, splitSponsors, type SponsorLine } from './sponsor'
 
 /** What differs between shuls. Names, not ids, so it reads. */
 export const YOUNG_ISRAEL = {
@@ -205,37 +205,73 @@ export function plan(
   }
 
   for (const s of bulletin.sponsorships) {
-    const sponsor = splitSponsor(tidyLinks(s.text).text, true)
-    const body = saidBy(sponsor)
-    const what = `${s.label}: ${shown(sponsor)}`
+    const sponsors = splitSponsors(tidyLinks(s.text).text, true)
+    const whole = `${s.label}: ${sponsors.map(shown).join(' + ')}`
     const name = config.sponsorships[foldName(s.label)]
     const event = schedule.events.find((e) => name && foldName(text(e.name)) === foldName(name))
     if (!event) {
-      out.review.push(`${what}: no event in Beitecha is set up for "${s.label}"`)
+      out.review.push(`${whole}: no event in Beitecha is set up for "${s.label}"`)
       continue
     }
-    const target = { eventId: event.id, date: bulletin.shabbos }
-    const there = notices().find(
-      (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.shabbos,
-    )
-    if (!there) {
-      propose({ op: 'sponsor.create', ...target, ...fields(sponsor) }, what)
-      continue
+    const there = () =>
+      notices().filter(
+        (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.shabbos,
+      )
+    // What is already there word for word first, so an update doesn't land on another sponsor's entry.
+    const rest = sponsors.filter((sponsor) => {
+      const same = there().find(
+        (n) => !taken.has(n.id) && squash(said(n)) === squash(saidBy(sponsor)),
+      )
+      if (same) {
+        taken.add(same.id)
+        out.already.push(`${s.label}: ${shown(sponsor)}`)
+      }
+      return !same
+    })
+    for (const sponsor of rest) {
+      const body = saidBy(sponsor)
+      const what = `${s.label}: ${shown(sponsor)}`
+      const old = there().find((n) => !taken.has(n.id) && ours(n))
+      const theirs = there().filter((n) => !taken.has(n.id) && !ours(n))
+      if (old) {
+        taken.add(old.id)
+        propose(
+          {
+            op: 'sponsor.update',
+            id: old.id,
+            sponsoredBy: null,
+            inHonorOf: null,
+            ...fields(sponsor),
+          },
+          what,
+          out.update,
+        )
+      } else if (theirs.length) {
+        const all = theirs.map((n) => [said(n), text(n.inHonorOf)].join(' ')).join(' ')
+        if (overlap(all, body) >= SAME && words(all).size > words(body).size / 2)
+          out.already.push(what)
+        else
+          out.review.push(
+            `${what}\n      Left alone, Beitecha already has: ${theirs.map((n) => [text(n.sponsoredBy), text(n.text)].filter(Boolean).join(' / ')).join(' + ')}`,
+          )
+      } else {
+        const before = out.add.length
+        propose(
+          {
+            op: 'sponsor.create',
+            eventId: event.id,
+            date: bulletin.shabbos,
+            ...fields(sponsor),
+            ...(there().length && { also: true }),
+          },
+          what,
+        )
+        if (out.add.length > before) taken.add(schedule.notices.at(-1)!.id)
+      }
     }
-    const theirs = [text(there.sponsoredBy), text(there.inHonorOf), text(there.text)].join(' ')
-    if (squash(said(there)) === squash(body)) out.already.push(what)
-    else if (ours(there))
-      propose(
-        { op: 'sponsor.create', ...target, ...fields(sponsor), replace: true },
-        what,
-        out.update,
-      )
-    else if (overlap(theirs, body) >= SAME && words(theirs).size > words(body).size / 2)
-      out.already.push(what)
-    else
-      out.review.push(
-        `${what}\n      Left alone, Beitecha already has: ${[text(there.sponsoredBy), text(there.text)].filter(Boolean).join(' / ')}`,
-      )
+    for (const n of there())
+      if (!taken.has(n.id) && ours(n))
+        out.review.push(`${s.label}: ${said(n)} is in Beitecha but no longer in the bulletin`)
   }
 
   cancellations(bulletin, schedule, out, propose)

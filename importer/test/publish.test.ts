@@ -128,6 +128,32 @@ describe('publishing a bulletin', () => {
     expect(sponsors()[1].inHonorOf).toBeUndefined()
   })
 
+  it('puts up two sponsors of one kiddush, also over a line that went up whole', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    const two = bulletin('x', 'Sponsored by the Alephs in memory of Beis, and by the Gimmels.')
+    await publish(api, bulletin('x', 'Sponsored in honor of everyone.'), kept)
+    const out = await publish(api, two, kept)
+    expect([out.added.length, out.updated.length, out.skipped]).toEqual([1, 1, []])
+    const kiddush = () => now().notices.filter((n) => n.eventId === 'kiddush')
+    expect(kiddush().map((n) => [n.sponsoredBy?.en, n.inHonorOf?.en])).toEqual([
+      ['the Alephs', 'In memory of Beis'],
+      ['the Gimmels', undefined],
+    ])
+    const again = await publish(api, two, kept)
+    expect([again.added, again.updated, again.skipped]).toEqual([[], [], []])
+    const one = await publish(api, bulletin('x', 'Sponsored by the Gimmels.'), kept)
+    expect([one.added, one.updated]).toEqual([[], []])
+    expect(one.skipped.join()).toContain('no longer in the bulletin')
+    expect(kiddush()).toHaveLength(2)
+  })
+
+  it('says in the email which sponsor lines it could not part', async () => {
+    const b = bulletin('x', 'Thanks to everyone who helped.')
+    const { body } = report(b, await publish(fake().api, b, memory()))
+    expect(body).toContain('could not be told apart (1)\n  - Main Kiddush: Thanks to everyone')
+  })
+
   it('leaves a sponsor whose name was corrected by hand alone', async () => {
     const { api, now } = fake()
     const kept = memory()

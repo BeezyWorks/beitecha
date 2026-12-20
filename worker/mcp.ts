@@ -405,12 +405,13 @@ const TOOLS: Tool[] = [
         'to',
         'sponsors',
         'replace',
+        'also',
       ]),
     {
       name: 'set_sponsor',
       title: 'Sponsor an event',
       description:
-        'Record who sponsors an event such as Kiddush or a seudah, for one occurrence (use its ref from get_upcoming). sponsoredBy is the name as it should appear ("the Cohen family"); inHonorOf is only the words after "in honor of" ("Dovid\'s bar mitzvah"). For a dedication that is not "in honor of" (in memory of, l\'ilui nishmas), leave sponsoredBy and inHonorOf out and give the whole line as text. Without a ref, give from/to for the day\'s learning or the notices. If the event is already sponsored you get a conflict with the current sponsor: show it and ask before calling again with replace true. Show her what will change and get an OK first.',
+        'Record who sponsors an event such as Kiddush or a seudah, for one occurrence (use its ref from get_upcoming). sponsoredBy is the name as it should appear ("the Cohen family"); inHonorOf is only the words after "in honor of" ("Dovid\'s bar mitzvah"). For a dedication that is not "in honor of" (in memory of, l\'ilui nishmas), leave sponsoredBy and inHonorOf out and give the whole line as text. Without a ref, give from/to for the day\'s learning or the notices. If the event is already sponsored you get a conflict with the current sponsor: show it and ask whether to put this one in its place (replace true) or beside it (also true). Show her what will change and get an OK first.',
       properties: {
         ...EVENT_TARGET,
         sponsoredBy: text('Who sponsors it'),
@@ -426,6 +427,10 @@ const TOOLS: Tool[] = [
         replace: {
           type: 'boolean',
           description: 'Replace the sponsorship already there (only after she agrees)',
+        },
+        also: {
+          type: 'boolean',
+          description: 'Add this sponsor beside the one already there (a second sponsor of the same event)',
         },
       },
     },

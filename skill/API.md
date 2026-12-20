@@ -110,6 +110,7 @@ curl -X POST "https://beitecha.baderech.app/v1/shuls/YOUR-SHUL/operations" \
 Other operations, by the `ref` that `/upcoming` gives:
 
 - `{"op":"sponsor.create","ref":"kiddush@2026-12-26","sponsoredBy":"The Cohens","inHonorOf":"Dovid's bar mitzvah"}`
+  (a second sponsor of the same event: add `"also":true`; `"replace":true` takes the place of the one there)
 - `{"op":"change.retime","ref":"shacharis@2026-12-27","time":"08:30"}`, `{"op":"change.cancel","ref":"…"}`,
   `{"op":"change.note","ref":"…","note":"…"}`
 - `{"op":"event.create","name":"Siyum","date":"2026-12-27","time":"20:00"}`

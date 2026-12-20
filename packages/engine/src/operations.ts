@@ -86,6 +86,8 @@ export type Operation =
       sponsors?: 'day' | 'notices'
       /** Replace the sponsorship already on that event and date; else that is a conflict. */
       replace?: boolean
+      /** Add another sponsor beside the ones already on that event and date. */
+      also?: boolean
     } & EventTarget)
   | ({
       op: 'sponsor.update'
@@ -471,9 +473,10 @@ function sponsorCreate(s: Schedule, op: Extract<Operation, { op: 'sponsor.create
   if (op.ref !== undefined || op.eventId !== undefined || op.date !== undefined) {
     const t = target(op, ctx)
     requireOccurrence(s, t.eventId, t.date)
-    existing = ed.list<Notice>('notices').find((n) => n.kind === 'sponsor' && n.eventId === t.eventId && n.from === t.date)
+    if (op.also && op.replace) return invalid('also', 'cannot go with replace')
+    if (!op.also) existing = ed.list<Notice>('notices').find((n) => n.kind === 'sponsor' && n.eventId === t.eventId && n.from === t.date)
     if (existing && !op.replace)
-      return fail('conflict', `${t.eventId} on ${t.date} is already sponsored; send replace to change it`, {
+      return fail('conflict', `${t.eventId} on ${t.date} is already sponsored; send replace to change it, or also to add another sponsor`, {
         id: existing.id,
         sponsoredBy: existing.sponsoredBy,
         text: existing.text,

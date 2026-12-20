@@ -26,8 +26,11 @@ const DEDICATION = new RegExp(
   'iu',
 )
 
-// One line for two sponsors ("… her father, and by the Levys"): the second is not part of the dedication.
+// A second sponsor is not part of the dedication before it.
 const SECOND_SPONSOR = /(?:\band|&)\s+(?:also\s+)?by\b|\bsponsored\b/i
+
+/** "… her father, and by the Levys", "Mazal tov! And by the Levys": where the next sponsor of the same thing starts. */
+const NEXT_SPONSOR = /(?:[,;]\s+and|(?<=[.!])\s+And)\s+(?:also\s+)?by\s+(?=\p{Lu}|the\s+\p{Lu})/u
 
 /** Beitecha's limit on a name; longer than this is not one anyway. */
 const NAME_MAX = 100
@@ -35,7 +38,7 @@ const NAME_MAX = 100
 /** `labelled`: the line follows a label ("Main Kiddush:"), so only "Sponsored …" says that a name comes next. */
 export function splitSponsor(line: string, labelled = false): SponsorLine {
   const whole = { line }
-  const opening = line.match(/^\s*sponsored(?:\s+by)?\b[\s:]*/i)
+  const opening = line.match(/^\s*(?:co-?\s?)?sponsored(?:\s+by)?\b[\s:]*/i)
   if (labelled && !opening) return whole
   const rest = line.slice(opening?.[0].length ?? 0).trim()
   const found = rest.match(DEDICATION)
@@ -49,4 +52,14 @@ export function splitSponsor(line: string, labelled = false): SponsorLine {
     ...(dedication && { dedication: dedication[0].toUpperCase() + dedication.slice(1) }),
     line,
   }
+}
+
+/** Every sponsor a line names, each with their own dedication; the line whole, as one, if any can't be parted. */
+export function splitSponsors(line: string, labelled = false): SponsorLine[] {
+  const [first, ...rest] = line.split(NEXT_SPONSOR)
+  const all = [
+    splitSponsor(first, labelled),
+    ...rest.map((part) => splitSponsor(`Sponsored by ${part}`, true)),
+  ]
+  return rest.length && all.every((s) => s.sponsoredBy) ? all : [splitSponsor(line, labelled)]
 }

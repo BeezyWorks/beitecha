@@ -137,6 +137,14 @@ describe('sponsorships', () => {
     expect(r.before[0].item).toEqual(s.notices[0])
   })
 
+  it('takes another sponsor for the same event and date with also', () => {
+    const s = apply(base, create)
+    const two = apply(s, { ...create, sponsoredBy: 'the Levys', inHonorOf: undefined, also: true })
+    expect(two.notices.map((n) => n.sponsoredBy?.en)).toEqual(['the Cohens', 'the Levys'])
+    expect(two.notices[0]).toEqual(s.notices[0])
+    expect(err(run(s, { ...create, also: true, replace: true })).code).toBe('invalid')
+  })
+
   it('sponsors the notices for a run of days without an event', () => {
     const s = apply(base, { op: 'sponsor.create', from: '2026-10-25', to: '2026-10-31', sponsors: 'notices', text: 'Sponsored by the Golds' })
     expect(s.notices[0]).toMatchObject({ from: '2026-10-25', to: '2026-10-31', sponsors: 'notices' })

@@ -4,8 +4,8 @@ import { headlines } from '../frame/headlines'
 import { holyDay, isLocked, LOCK_MARGIN } from '../frame/lock'
 import { dialArc, moonPath, onDial, skyAt } from '../frame/solar'
 import { isPast, rowStates, type Row } from '../frame/parts'
-import { sponsorLines } from '../frame/panels'
-import { newsPages, pageAt } from '../frame/turns'
+import { chanukahDay, hebrewDate, omerDay, sponsorLines } from '../frame/panels'
+import { evenPages, newsPages, pageAt } from '../frame/turns'
 import { pretendTime } from '../frame/pretend'
 import { makeT } from '@/features/luach/language'
 
@@ -142,18 +142,35 @@ it('takes a sponsor and the dedication from their own fields, and leaves an unna
 
 it('keeps a heading with its items and leaves room to repeat it on the next page', () => {
   const h1 = { height: 20, heading: true }
-  const item = (height: number) => ({ height, heading: false })
-  expect(newsPages([h1, item(50), h1, item(50)], 100, 20)).toEqual([
+  const item = (height: number, again = 20) => ({ height, heading: false, again })
+  expect(newsPages([h1, item(50), h1, item(50)], 100)).toEqual([
     [0, 1],
     [2, 3],
   ])
-  expect(newsPages([h1, item(70), item(70), item(20)], 100, 20)).toEqual([[0, 1], [2], [3]])
+  expect(newsPages([h1, item(70), item(70), item(20)], 100)).toEqual([[0, 1], [2], [3]])
+  // Nothing to repeat for a section without a name.
+  expect(newsPages([h1, item(70), item(70, 0), item(20)], 100)).toEqual([
+    [0, 1],
+    [2, 3],
+  ])
   // Taller than a page: it stays with its heading, and rolls.
-  expect(newsPages([h1, item(300), h1, item(10)], 100, 20)).toEqual([
+  expect(newsPages([h1, item(300), h1, item(10)], 100)).toEqual([
     [0, 1],
     [2, 3],
   ])
-  expect(newsPages([], 100, 20)).toEqual([])
+  expect(newsPages([], 100)).toEqual([])
+})
+
+it('gives a long schedule as many pages as it needs, about as full as each other', () => {
+  const rows = (n: number) => [
+    { height: 10, heading: true },
+    ...Array.from({ length: n }, () => ({ height: 10, heading: false, again: 10 })),
+  ]
+  expect(evenPages(rows(9), 100)).toHaveLength(1)
+  expect(evenPages(rows(11), 100).map((p) => p.length)).toEqual([7, 5])
+  const many = evenPages(rows(40), 100)
+  expect(many.flat()).toHaveLength(41)
+  expect(Math.min(...many.map((p) => p.length))).toBeGreaterThan(5)
 })
 
 describe('headlines', () => {
@@ -193,4 +210,23 @@ describe('headlines', () => {
     expect(list.map((x) => x.key)).toEqual(['mincha', 'tzeis'])
     expect(list[1].minutes).toBe(from('2027-04-22')[1].zmanim.tzeis)
   })
+})
+
+it('counts the days of Chanukah and of the Omer', () => {
+  expect(
+    ['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-12', '2026-12-13'].map(chanukahDay),
+  ).toEqual([undefined, 0, 1, 8, undefined])
+  // A year whose Kislev has only 29 days.
+  expect(['2027-12-25', '2028-01-01', '2028-01-02'].map(chanukahDay)).toEqual([1, 8, undefined])
+  expect(['2027-04-22', '2027-04-23', '2027-06-10', '2027-06-11'].map(omerDay)).toEqual([
+    undefined,
+    1,
+    49,
+    undefined,
+  ])
+})
+
+it('writes the Hebrew date without geresh or gershayim', () => {
+  expect(hebrewDate(from('2026-12-20')[1])).toBe('י טבת תשפז')
+  expect(hebrewDate(from('2026-12-21')[1])).toBe('יא טבת תשפז')
 })

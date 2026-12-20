@@ -1,4 +1,6 @@
 import {
+  specialZmanim,
+  startOfWeek,
   zmanimList,
   type DaySchedule,
   type DisplayBlock,
@@ -32,12 +34,15 @@ import {
   WIDTH,
 } from './look'
 import {
+  hebrewDate,
   LuachPanel,
   NewsPanel,
+  Notes,
   ShiurimPanel,
   sponsorLines,
   TefilaPanel,
   useDayTitles,
+  useNotes,
   useTefilaRows,
 } from './panels'
 import { byTime, isPast, TimeRow, useRows, Words } from './parts'
@@ -103,6 +108,10 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
   const { set } = sunTimes(today.zmanim)
   // The Hebrew date moves on at shkia.
   const hebrewDay = minutes >= set && tomorrow ? tomorrow : today
+  // It goes on being Shabbos after shkia; between two days of Yom Tov the second begins.
+  const named = holy(today) && !(tomorrow && holy(tomorrow)) ? today : hebrewDay
+  const notes = useNotes(schedule)(named, named !== today)
+  const fast = useFast(schedule, today, hebrewDay, minutes)
   const sky = skyAt(today.zmanim, minutes)
   const tefila = useTefilaRows()
   const minyan = tefila(today).find(
@@ -142,12 +151,16 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
           minutes={minutes}
           hebrewDay={hebrewDay.hebrew.day}
           next={minyan?.minutes ?? undefined}
+          fastEnds={today.tags.includes('fast') ? today.zmanim.fastEnds : undefined}
           small={size !== 'full'}
         />
       </DialPlace>
       <Heading
         today={today}
         hebrewDay={hebrewDay}
+        named={named}
+        notes={notes}
+        fast={fast}
         minutes={minutes}
         size={size}
         onClose={() => setTab(null)}
@@ -164,13 +177,13 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
         </View>
       ) : locked ? (
         <View style={{ position: 'absolute', top: HOLY_H, left: 0, right: 0 }}>
-          <Pinned days={days} minutes={minutes} />
           <HolyPages
             days={days}
             schedule={schedule}
             minutes={minutes}
-            height={height - HOLY_H - PINNED_H}
+            height={height - HOLY_H}
             show={show}
+            pinned={<Pinned days={days} minutes={minutes} />}
           />
         </View>
       ) : (
@@ -192,15 +205,56 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
 // ---------------------------------------------------------------------------
 // The time and the date: in the dial, or beside it
 
+interface Fast {
+  title: string
+  /** "Fast ends 5:13" */
+  says: string
+}
+
+/** A public fast from the evening before until it is over, and when it begins or, once it has, ends. */
+function useFast(
+  schedule: Schedule,
+  today: DaySchedule,
+  hebrewDay: DaySchedule,
+  minutes: Minutes,
+): Fast | undefined {
+  const t = useT()
+  const w = words(t.lang)
+  for (const { date } of [today, hebrewDay]) {
+    const fast = specialZmanim(startOfWeek(date), schedule.settings).find(
+      (g) => g.key !== 'pesach' && g.rows.some((r) => r.id === 'fastEnds' && r.date === date),
+    )
+    const begins = fast?.rows.find((r) => r.id === 'fastBegins')
+    const ends = fast?.rows.find((r) => r.id === 'fastEnds')
+    if (!fast || !ends || (ends.date === today.date && minutes >= ends.minutes)) continue
+    const ahead =
+      begins &&
+      (begins.date > today.date || (begins.date === today.date && minutes < begins.minutes))
+    const row = ahead ? begins : ends
+    return {
+      title: w.holiday(t.text(fast.title)),
+      says: w.fast(t.text(row.name), t.clock(row.minutes)),
+    }
+  }
+  return undefined
+}
+
 function Heading({
   today,
   hebrewDay,
+  named,
+  notes,
+  fast,
   minutes,
   size,
   onClose,
 }: {
   today: DaySchedule
   hebrewDay: DaySchedule
+  /** The day whose holiday and parsha it still, or already, is. */
+  named: DaySchedule
+  notes: string[]
+  fast?: Fast
   minutes: Minutes
   size: DialSize
   onClose: () => void
@@ -209,9 +263,11 @@ function Heading({
   const titles = useDayTitles()
   const clock = t.clock(minutes)
   const civil = `${t.weekday(today.weekday)}, ${t.date(today.date)}`
-  const what = titles(size === 'holy' && holy(today) ? today : hebrewDay, true)
-    .slice(0, 2)
-    .join(', ')
+  const names = titles(named, true)
+  const parsha = t.parsha(named)
+  // On a holy day with a name of its own the parsha is only next week's, or is at the head of the list below.
+  const called = size === 'holy' && names.length > 1 ? names.filter((n) => n !== parsha) : names
+  const what = fast ? fast.title : called.slice(0, 2).join(', ')
   const next = zmanimList(today).find((z) => z.minutes > minutes)
   const layer = (shown: boolean) => [
     { position: 'absolute' as const, top: 0, opacity: shown ? 1 : 0 },
@@ -228,17 +284,17 @@ function Heading({
         style={[
           ...layer(size === 'full'),
           {
-            top: DIAL.cy - 170,
+            top: DIAL.cy - 190,
             left: DIAL.cx - 220,
             width: 440,
-            height: 340,
+            height: 380,
             alignItems: 'center',
             justifyContent: 'center',
           },
         ]}
       >
         <Words size={40} bold color={INK.gold} lines={1}>
-          {hebrewDay.hebrew.he}
+          {hebrewDate(hebrewDay)}
         </Words>
         <Words
           size={clock.length > 4 ? 162 : 186}
@@ -249,9 +305,36 @@ function Heading({
         <Words size={26} color={INK.soft} lines={1}>
           {civil}
         </Words>
-        <Words size={26} color={INK.soft} lines={1}>
+        <Words
+          size={what.length > 36 ? 20 : what.length > 28 ? 22 : 26}
+          color={fast ? INK.text : INK.soft}
+          lines={1}
+        >
           {what}
         </Words>
+        {fast && (
+          <Words size={33} bold color={INK.gold} lines={1}>
+            {fast.says}
+          </Words>
+        )}
+      </View>
+
+      {/* What's different in davening, between the dial and the next minyan. */}
+      <View
+        aria-hidden={size !== 'full'}
+        pointerEvents="none"
+        style={[
+          ...layer(size === 'full'),
+          {
+            top: DIAL.cy + DIAL.r + 26,
+            left: SIDE,
+            right: SIDE,
+            height: DIAL.height - DIAL.cy - DIAL.r - 26,
+            justifyContent: 'center',
+          },
+        ]}
+      >
+        <Notes notes={notes} center />
       </View>
 
       <View
@@ -264,19 +347,24 @@ function Heading({
       >
         <Words
           size={clock.length > 4 ? 142 : 168}
-          style={{ lineHeight: 168, letterSpacing: -4, ...glow }}
+          style={{ lineHeight: 146, letterSpacing: -4, ...glow }}
         >
           {clock}
         </Words>
         <Words size={40} bold color={INK.gold} lines={1} style={start}>
-          {hebrewDay.hebrew.he}
+          {hebrewDate(hebrewDay)}
         </Words>
         <Words size={25} color={INK.soft} lines={1}>
           {civil}
         </Words>
-        <Words size={25} color={INK.soft} lines={1}>
+        <Words size={what.length > 30 ? 21 : 25} color={INK.soft} lines={1}>
           {what}
         </Words>
+        {notes.length > 0 && (
+          <View style={{ paddingTop: 4 }}>
+            <Notes notes={notes} size={24} />
+          </View>
+        )}
       </View>
       {next && (
         <View
@@ -322,7 +410,7 @@ function Heading({
         </Words>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Words size={27} bold color={INK.gold} lines={1} style={start}>
-            {hebrewDay.hebrew.he}
+            {hebrewDate(hebrewDay)}
           </Words>
           <Words size={20} color={INK.soft} lines={2}>
             {civil}

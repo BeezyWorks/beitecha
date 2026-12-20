@@ -3,11 +3,10 @@ import type { Language } from '@beitecha/engine'
 /** What the frame says that no other surface does (the rest is the engine's `makeT`). */
 const WORDS = {
   en: {
-    luach: 'Luach Hayom',
-    tefila: 'Zmanei Tefila',
+    luach: 'Luach Zmanim',
+    tefila: 'Minyanim',
     shiurim: 'Shiurim',
     news: 'Announcements',
-    afternoon: 'Afternoon',
     netz: 'Netz',
     shema: 'Shema',
     sofTefila: 'Tefila',
@@ -24,6 +23,12 @@ const WORDS = {
     announcementSponsors: 'Announcement sponsors',
     continued: (title: string) => `${title}, continued`,
     omer: (n: number) => `Day ${n} of the Omer`,
+    fast: (name: string, time: string) => `${name} ${time}`,
+    fastEnds: 'Fast ends',
+    chanukah: (n: number) => (n ? `Chanukah, day ${n}` : 'Erev Chanukah'),
+    /** The calendar's names, as the shul says them. */
+    holiday: (name: string) =>
+      name.replace(/Asara B['’]Tevet/, 'Tzom Teves').replace(/Tevet/, 'Teves'),
     changed: 'New time',
     noTefilos: 'No minyanim are listed for this day.',
     noShiurim: 'No shiurim are listed this week.',
@@ -33,11 +38,10 @@ const WORDS = {
     noClockWhy: 'This screen lost power. The times come back once it is on the Wi-Fi.',
   },
   he: {
-    luach: 'לוח היום',
-    tefila: 'זמני תפילה',
+    luach: 'לוח זמנים',
+    tefila: 'מניינים',
     shiurim: 'שיעורים',
     news: 'הודעות',
-    afternoon: 'אחר הצהריים',
     netz: 'נץ',
     shema: 'ק״ש',
     sofTefila: 'תפילה',
@@ -54,6 +58,10 @@ const WORDS = {
     announcementSponsors: 'ההודעות בחסות',
     continued: (title: string) => `${title}, המשך`,
     omer: (n: number) => `${n} לעומר`,
+    fast: (name: string, time: string) => `${name} ${time}`,
+    fastEnds: 'סוף הצום',
+    chanukah: (n: number) => (n ? `${n} לחנוכה` : 'ערב חנוכה'),
+    holiday: (name: string) => name,
     changed: 'שעה חדשה',
     noTefilos: 'אין תפילות ביום זה.',
     noShiurim: 'אין שיעורים השבוע.',

@@ -170,8 +170,9 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   announcements with `links` as QR codes) open a page, the dial moving into the corner, and close after a minute. **No touch on Shabbos or Yom Tov**
   (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
   (`location.israel`); meanwhile it turns by itself between the day's one schedule
-  (minyanim and shiurim together, what's over dimmed, zmanim underneath) and pages of announcements (`HolyPages.tsx`)
+  (minyanim and shiurim together, what's over dimmed, on as many pages as it needs) and pages of announcements (`HolyPages.tsx`)
   with the shiur before Mincha, Mincha and tzeis pinned above them until each passes (`headlines.ts`), hides the QR codes, and ignores new data, settings and code.
+  What changes in davening (`nusachNotes` in the engine) is under the dial, and a fast's name and end in it.
   Announcements have a section per thing sponsored: `sponsoredBy`, then `inHonorOf`. One with no `sponsoredBy` is shown as
   it was written; never split its text.
   Its clock is corrected by the server's `Date` header (`useTrueClock`: a frame forgets the time in a power cut) and shows

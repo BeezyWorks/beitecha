@@ -65,6 +65,12 @@ export const isPast = (r: Row, now: Minutes, margin = 0) =>
 
 export function useRows() {
   const t = useT()
+  // "after Shacharis", without saying which by its time: the list it's in shows that.
+  const after = (r: NonNullable<Occurrence['relative']>) =>
+    t.relative({
+      ...r,
+      anchors: r.anchors.map((a) => ({ ...a, needsTime: false })),
+    } as typeof r)
   const w = words(t.lang)
   return {
     event: (e: Occurrence): Row => ({
@@ -77,7 +83,7 @@ export function useRows() {
           e.topic && t.text(e.topic),
           e.room,
           e.location,
-          !e.untimed && e.relative ? t.relative(e.relative) : undefined,
+          !e.untimed && e.relative ? after(e.relative) : undefined,
           e.note && t.text(e.note),
         ]
           .filter(Boolean)
@@ -86,7 +92,7 @@ export function useRows() {
       time: e.cancelled
         ? t.s.cancelled
         : e.untimed && e.relative
-          ? t.relative(e.relative)
+          ? after(e.relative)
           : e.minutes === null
             ? ''
             : t.clock(e.minutes),

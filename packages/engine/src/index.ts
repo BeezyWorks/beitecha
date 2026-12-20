@@ -57,6 +57,7 @@ export {
   zmanimForDay,
   zmanimList,
 } from './labels'
+export { nusachNotes, type NusachNote } from './nusach'
 export { specialZmanim, type SpecialZman, type SpecialZmanimGroup } from './special'
 export { nextUp, type NextUp } from './nextUp'
 export { ampm, civilDate, civilDateShort, clock, clockFull, makeT, untilText, type Wording } from './wording'

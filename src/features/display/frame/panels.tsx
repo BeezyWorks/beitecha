@@ -3,6 +3,7 @@ import {
   addDays,
   gregorianToHebrew,
   noticeCategory,
+  nusachNotes,
   occasionsBetween,
   specialZmanim,
   startOfWeek,
@@ -14,7 +15,6 @@ import {
   type Notice,
   type NoticeLink,
   type Schedule,
-  type ZmanId,
 } from '@beitecha/engine'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
@@ -109,22 +109,110 @@ export function omerDay(date: DateString): number | undefined {
 }
 
 /** What a day is: its holidays, the week's parsha, the Omer. `jewish` leaves out the civil holidays. */
+/** "יא טבת תשפז": the Hebrew date without its geresh and gershayim. */
+export const hebrewDate = (day: Pick<DaySchedule, 'hebrew'>) =>
+  day.hebrew.he.replace(/[\u05f3\u05f4"'’”]/g, '')
+
+/** Which day of Chanukah it is; 0 = the day before. */
+export function chanukahDay(date: DateString): number | undefined {
+  const { year, month, day } = gregorianToHebrew(date)
+  for (const back of Array.from({ length: 9 }, (_, i) => i)) {
+    const h = back ? gregorianToHebrew(addDays(date, -back)) : { year, month, day }
+    if (h.month === KISLEV && h.day === 24) return back
+  }
+  return undefined
+}
+const KISLEV = 9
+
+/**
+ * What a day is called here: its holidays, then its parsha. Chanukah goes by its day, since the calendar's "3 Candles"
+ * are the coming evening's, and the Hebrew date here has moved on by then.
+ */
 export function useDayTitles() {
   const t = useT()
+  const w = words(t.lang)
   return (day: DaySchedule, jewish = false) => {
-    const omer = omerDay(day.date)
+    const chanukah = chanukahDay(day.date)
     return [
+      ...(chanukah === undefined ? [] : [w.chanukah(chanukah)]),
       ...day.holidays
-        .filter((_, i) => !jewish || !day.holidayIds?.[i]?.startsWith('civil:'))
-        .map(t.text),
+        .filter((h) => !/^(Chanukah|Chag HaBanot)/.test(h.en))
+        .filter((h) => {
+          const i = day.holidays.indexOf(h)
+          return !jewish || !day.holidayIds?.[i]?.startsWith('civil:')
+        })
+        .map((h) => w.holiday(t.text(h))),
       t.parsha(day),
-      omer ? words(t.lang).omer(omer) : undefined,
     ].filter((x): x is string => !!x)
   }
 }
 
+/**
+ * What's different in a day's davening, the count of the Omer first. `evening`: the Hebrew date has just begun, so what
+ * is only said by day waits for morning.
+ */
+export function useNotes(schedule: Schedule) {
+  const t = useT()
+  const w = words(t.lang)
+  return (day: DaySchedule, evening = false): string[] => {
+    const omer = omerDay(day.date)
+    return [
+      ...(omer ? [w.omer(omer)] : []),
+      ...nusachNotes(day, !!schedule.settings.location.israel)
+        .filter((n) => !evening || !n.day)
+        .map((n) => t.text(n.text)),
+    ]
+  }
+}
+
+/** Side by side, wrapping to a second line when there are many. */
+export function Notes({
+  notes,
+  size = 25,
+  center,
+}: {
+  notes: string[]
+  size?: number
+  center?: boolean
+}) {
+  const s = notes.join('').length > 52 ? size * 0.84 : size
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: center ? 'center' : 'flex-start',
+        columnGap: 26,
+      }}
+    >
+      {notes.map((n) => (
+        <View key={n} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: INK.goldDeep }} />
+          <Words size={s} color={INK.gold} lines={1}>
+            {n}
+          </Words>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+/** Room for the day's name, and for what's different in its davening. */
+const headingHeight = (notes: string[]) =>
+  notes.length ? (notes.join('').length > 60 ? 176 : 150) : 112
+
 /** The picked day by name, with its Hebrew date across from it and what it is underneath. */
-function DayHeading({ day, picked, height }: { day: DaySchedule; picked: number; height: number }) {
+function DayHeading({
+  day,
+  picked,
+  height,
+  notes,
+}: {
+  day: DaySchedule
+  picked: number
+  height: number
+  notes: string[]
+}) {
   const t = useT()
   const titles = useDayTitles()
   return (
@@ -134,12 +222,17 @@ function DayHeading({ day, picked, height }: { day: DaySchedule; picked: number;
           {picked === 0 ? t.s.today : picked === 1 ? t.s.tomorrow : t.dayTitle(day)}
         </Words>
         <Words size={34} bold lines={1}>
-          {day.hebrew.he}
+          {hebrewDate(day)}
         </Words>
       </View>
       <Words size={23} color={INK.soft} lines={1}>
         {[`${t.weekday(day.weekday)}, ${t.date(day.date)}`, ...titles(day)].join(', ')}
       </Words>
+      {notes.length > 0 && (
+        <View style={{ paddingTop: 8 }}>
+          <Notes notes={notes} size={24} />
+        </View>
+      )}
     </View>
   )
 }
@@ -161,7 +254,8 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
     .sort(byTime)
     .map((r) => ({ ...r, zman: false }))
   const states = rowStates(rows, picked === 0 ? minutes : null)
-  const heading = 112
+  const notes = useNotes(schedule)(day)
+  const heading = headingHeight(notes)
   const h = rowHeight(rows.length, height - PAD_TOP - STRIP_H - heading - 24)
   // Where now is among them: between the last one past and the next.
   const n = states.indexOf('next')
@@ -179,7 +273,7 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
       <DayStrip days={days} picked={picked} onPick={setPicked} />
-      <DayHeading day={day} picked={picked} height={heading} />
+      <DayHeading day={day} picked={picked} height={heading} notes={notes} />
       <Scroller key={day.date} label={words(t.lang).luach}>
         {/* The dial's ring, unrolled: the day runs down it, gold as far as now. */}
         <View style={{ position: 'absolute', left: SIDE + 12, top: 0 }}>
@@ -281,72 +375,23 @@ export function useTefilaRows() {
   }
 }
 
-export const ZMANIM_H = 108
-/** The zmanim that go with davening; candle lighting and Havdalah are listed among the minyanim. */
-const DAVENING: ZmanId[] = ['sofZmanShma', 'sofZmanTefila', 'minchaGedola', 'sunset', 'tzeis']
-
-/** The next few of them side by side. */
-export function ZmanimStrip({
-  day,
-  minutes,
-  skip,
-}: {
-  day: DaySchedule
-  minutes: Minutes | null
-  /** Said elsewhere on the same screen. */
-  skip?: ZmanId
-}) {
-  const t = useT()
-  const next = DAVENING.flatMap((id) => {
-    const m = day.zmanim[id]
-    return m === undefined || id === skip || (minutes !== null && m < minutes) ? [] : [{ id, m }]
-  }).slice(0, 4)
-  if (!next.length) return null
-  return (
-    <View
-      style={{
-        height: ZMANIM_H - 8,
-        marginBottom: 8,
-        borderTopWidth: 1.5,
-        borderTopColor: 'rgba(246, 207, 135, 0.4)',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 16,
-      }}
-    >
-      {next.map(({ id, m }) => (
-        <View key={id} style={{ flex: 1, minWidth: 0 }}>
-          <Words size={34} color={INK.gold}>
-            {t.clock(m)}
-          </Words>
-          <Words size={20} color={INK.soft} lines={1}>
-            {t.zman(id).replace(/ \((?:sun(?:rise|set)|GRA)\)| HaKochavim/g, '')}
-          </Words>
-        </View>
-      ))}
-    </View>
-  )
-}
-
-export function TefilaPanel({ days, minutes, height }: PanelProps) {
+export function TefilaPanel({ schedule, days, minutes, height }: PanelProps) {
   const t = useT()
   const rowsFor = useTefilaRows()
   const [picked, setPicked] = useState(0)
   const day = days[picked] ?? days[0]
   const rows = rowsFor(day)
   const states = rowStates(rows, picked === 0 ? minutes : null)
-  const heading = 112
+  const notes = useNotes(schedule)(day)
+  const heading = headingHeight(notes)
   const h = Math.max(
     58,
-    Math.min(
-      100,
-      (height - PAD_TOP - STRIP_H - heading - ZMANIM_H - 24) / Math.max(rows.length, 1),
-    ),
+    Math.min(100, (height - PAD_TOP - STRIP_H - heading - 24) / Math.max(rows.length, 1)),
   )
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
       <DayStrip days={days} picked={picked} onPick={setPicked} />
-      <DayHeading day={day} picked={picked} height={heading} />
+      <DayHeading day={day} picked={picked} height={heading} notes={notes} />
       <Scroller key={day.date} label={words(t.lang).tefila}>
         {rows.length === 0 && (
           <Words size={27} color={INK.soft}>
@@ -364,9 +409,6 @@ export function TefilaPanel({ days, minutes, height }: PanelProps) {
           />
         ))}
       </Scroller>
-      <View style={{ paddingHorizontal: SIDE }}>
-        <ZmanimStrip day={day} minutes={picked === 0 ? minutes : null} />
-      </View>
     </View>
   )
 }
@@ -415,9 +457,25 @@ export interface NewsBlock {
   key: string
   /** A section's name, when this is its heading. */
   heading?: string
+  /** A section that needs no name on the page; only a key to jump to it. */
+  quiet?: boolean
   /** How much there is to read. */
   chars: number
   node: React.ReactNode
+}
+
+/** Where a section without a name begins: the rule alone. */
+function Break() {
+  return (
+    <View
+      style={{
+        marginTop: 14,
+        marginBottom: 24,
+        height: 1.5,
+        backgroundColor: 'rgba(246, 207, 135, 0.4)',
+      }}
+    />
+  )
 }
 
 /** A section's heading: gold, over a rule. */
@@ -581,14 +639,20 @@ export function useNews(
       : []),
   ].filter((l) => l.items.length)
   const cholim = show('cholim') ? (schedule.cholim ?? []) : []
-  const section = (title: string, items: NewsBlock[], aside?: string): NewsBlock[] =>
+  const section = (
+    title: string,
+    items: NewsBlock[],
+    aside?: string,
+    quiet?: boolean,
+  ): NewsBlock[] =>
     items.length
       ? [
           {
             key: `heading:${title}`,
             heading: title,
             chars: 0,
-            node: <NewsHeading title={title} aside={aside} />,
+            quiet,
+            node: quiet ? <Break /> : <NewsHeading title={title} aside={aside} />,
           },
           ...items,
         ]
@@ -611,7 +675,7 @@ export function useNews(
       </View>
     ),
   })
-  const items = (title: string, list: Notice[]) =>
+  const items = (title: string, list: Notice[], quiet?: boolean) =>
     section(
       title,
       list.map((n) => ({
@@ -623,6 +687,8 @@ export function useNews(
           </View>
         ),
       })),
+      undefined,
+      quiet,
     )
   const sponsorList = (title: string, list: Notice[], aside?: string) =>
     section(
@@ -652,7 +718,7 @@ export function useNews(
     ),
     ...items(t.noticeKind('simcha'), of('simcha')),
     ...items(t.noticeKind('condolence'), of('condolence')),
-    ...items(t.s.announcements, unfiled),
+    ...items(t.s.announcements, unfiled, true),
     ...filed.flatMap(({ c, items: list }) => items(t.text(c.name), list)),
     ...lists.flatMap((l) => {
       const heading = rememberedHeading(t, l)
@@ -753,12 +819,12 @@ export function NewsPanel({
             {words(t.lang).noNews}
           </Words>
         )}
-        {blocks.map((b) => (
+        {blocks.map((b, i) => (
           <View
             key={b.key}
             onLayout={b.heading ? (e) => (tops.current[b.key] = e.nativeEvent.layout.y) : undefined}
           >
-            {b.node}
+            {b.quiet && i === 0 ? <View style={{ height: 24 }} /> : b.node}
           </View>
         ))}
       </ScrollView>

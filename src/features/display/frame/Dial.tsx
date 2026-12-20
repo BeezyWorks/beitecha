@@ -31,6 +31,7 @@ export function Dial({
   minutes,
   hebrewDay,
   next,
+  fastEnds,
   small,
 }: {
   day: DaySchedule
@@ -38,6 +39,8 @@ export function Dial({
   hebrewDay: number
   /** When the next minyan is, if it's today. */
   next?: Minutes
+  /** On a fast. */
+  fastEnds?: Minutes
   small: boolean
 }) {
   const t = useT()
@@ -58,6 +61,7 @@ export function Dial({
     // They'd sit on each other, and on an erev the candles are what matters.
     eve && z.candleLighting !== undefined ? [w.candles, z.candleLighting] : [w.shkia, z.sunset],
     [w.havdalah, out ? z.havdalah : undefined],
+    [w.fastEnds, fastEnds],
   ]
   const near = next !== undefined && next > minutes && next - minutes <= NEAR
   return (
@@ -200,9 +204,13 @@ export function Dial({
         labels.map(([name, m]) => {
           if (m === undefined) return null
           const spot = onDial(m, cx, cy, r + BAND / 2 + 32)
-          // These two are close enough to bump, so they lean apart.
+          // The close ones lean apart.
           const lean = name === w.shema ? -1 : name === w.sofTefila ? 1 : 0
-          const p = { x: spot.x + lean * 8, y: spot.y - lean * 8 }
+          const p = {
+            // The longer names on the right stay on the screen.
+            x: Math.min(spot.x + lean * 8, spot.x > cx ? WIDTH - 18 - name.length * 9.4 : WIDTH),
+            y: spot.y - lean * 8 + (name === w.fastEnds || name === w.havdalah ? 28 : 0),
+          }
           const side = (p.x - cx) / r
           const anchor = Math.abs(side) < 0.25 ? 'middle' : side < 0 ? 'end' : 'start'
           // Above the ring they stand on it; beside it they're centered on their time.

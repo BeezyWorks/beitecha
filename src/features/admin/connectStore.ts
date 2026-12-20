@@ -50,6 +50,7 @@ interface ConnectState {
     body: { mode?: ConnectionMode; scopes?: Scope[]; levels?: Levels; label?: string },
   ) => Promise<void>
   revoke: (id: string) => Promise<void>
+  restore: (id: string) => Promise<void>
   revokeAll: () => Promise<void>
   approve: (id: string) => Promise<boolean>
   approveAll: () => Promise<void>
@@ -189,6 +190,18 @@ export const useConnect = create<ConnectState>((set, get) => {
       set({ error: null })
       try {
         await api.revokeConnection(s, id)
+        await reloadConnections()
+      } catch (e) {
+        fail(e)
+      }
+    },
+
+    restore: async (id) => {
+      const s = slug()
+      if (!s) return
+      set({ error: null })
+      try {
+        await api.restoreConnection(s, id)
         await reloadConnections()
       } catch (e) {
         fail(e)

@@ -328,7 +328,7 @@ function CreateKeyForm({
 }
 
 function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean }) {
-  const { patch, revoke } = useConnect()
+  const { patch, revoke, restore } = useConnect()
   const [editing, setEditing] = useState(false)
   const [label, setLabel] = useState(c.label)
   const [scopes, setScopes] = useState<Scope[]>(c.scopes)
@@ -397,6 +397,16 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
           Created {relativeTime(c.createdAt, now)}
         </Text>
       </Stack>
+      {revoked && canManage && !isKey && (
+        <Stack direction="row" gap="sm" wrap>
+          <Button
+            size="sm"
+            variant="secondary"
+            title="Restore"
+            onPress={() => void restore(c.id)}
+          />
+        </Stack>
+      )}
       {!revoked && canManage && (
         <Stack gap="sm">
           {!isKey && (
@@ -525,7 +535,7 @@ function ConnectionsList({ owner }: { owner: boolean }) {
               onPress={() => setShowRevoked(!showRevoked)}
             />
           </Stack>
-          {showRevoked && gone.map((c) => <ConnectionCard key={c.id} c={c} canManage={false} />)}
+          {showRevoked && gone.map((c) => <ConnectionCard key={c.id} c={c} canManage={owner} />)}
         </Stack>
       )}
     </Stack>
@@ -566,7 +576,7 @@ function McpCard({ enabled }: { enabled: boolean }) {
       </Stack>
       <Text variant="caption" color={SemanticColor.TextSecondary}>
         {enabled
-          ? 'Each person who connects shows up above as a signed-in connection, and you can disconnect it there. A disconnected assistant stays disconnected.'
+          ? 'Each person who connects shows up above as a signed-in connection, and you can disconnect it there. An owner can restore a disconnected assistant under Revoked.'
           : 'Assistants are off for this shul. Turn them on above first; until then, Claude will say a gabbai needs to.'}
       </Text>
     </Card>

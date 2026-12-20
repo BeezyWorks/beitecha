@@ -419,6 +419,42 @@ describe('listing, changing and revoking', () => {
     expect(list.data.connections[0].revokedAt).toBe(first)
   })
 
+  it('lets an owner restore a revoked assistant sign-in, not a key', async () => {
+    const owner = user('owner')
+    const editor = user('ed')
+    const slug = await newShul(owner)
+    await addMember(slug, owner, editor)
+    const key = await makeKey(slug, editor)
+    const oauthId = crypto.randomUUID()
+    await db
+      .prepare(
+        `INSERT INTO connections (id, shul_id, user_id, kind, purpose, label, oauth_client_id, scopes, created_at, revoked_at)
+         VALUES (?, ?, ?, 'oauth', 'assistant', 'Ed assistant', 'client-1', '["notices"]', 1, 2)`,
+      )
+      .bind(oauthId, await shulId(slug), editor)
+      .run()
+    const path = `/api/shuls/${slug}/connections/${oauthId}/restore`
+    expect((await call('POST', path, {}, editor)).status).toBe(403)
+    expect((await call('POST', path, {}, owner)).status).toBe(200)
+    expect((await row(oauthId)).revoked_at).toBeNull()
+    await call(
+      'DELETE',
+      `/api/shuls/${slug}/connections/${key.data.connection.id}`,
+      undefined,
+      owner,
+    )
+    expect(
+      (
+        await call(
+          'POST',
+          `/api/shuls/${slug}/connections/${key.data.connection.id}/restore`,
+          {},
+          owner,
+        )
+      ).status,
+    ).toBe(409)
+  })
+
   it('revokes all for owners only', async () => {
     const owner = user('owner')
     const editor = user('ed')

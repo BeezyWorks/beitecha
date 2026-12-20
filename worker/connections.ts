@@ -568,6 +568,46 @@ export async function revokeConnection(
   return new Response(null, { status: 204 })
 }
 
+/**
+ * An owner brings a revoked assistant sign-in back (the same row, so the same person and chat app, with the access it
+ * had). Revoking is how a gabbai disconnects someone, and "turn assistants off" revokes every one; without this a
+ * revoked one is final, and reinstalling the connector can't help since the chat app reuses its client.
+ */
+export async function restoreConnection(
+  request: Request,
+  env: Env,
+  slug: string,
+  id: string,
+): Promise<Response> {
+  const { user, shul } = await shulAndRole(request, env, slug, 'owner')
+  const row = await ownConnection(env, shul.id, id)
+  if (row.kind !== 'oauth')
+    throw new HttpError(409, 'only a signed-in assistant can be restored; make a new key')
+  if (row.revoked_at === null) return json({ connection: connectionView(row, user.id) })
+  const member = await env.DB.prepare('SELECT name FROM members WHERE shul_id = ? AND user_id = ?')
+    .bind(shul.id, row.user_id)
+    .first<{ name: string | null }>()
+  if (!member) throw new HttpError(409, 'this person is no longer on the team')
+  if (!(await apiSettings(env, shul.id)).enabled)
+    throw new HttpError(403, 'assistants and the API are off for this shul; turn them on first')
+  const now = Date.now()
+  const updated = await env.DB.prepare(
+    `UPDATE connections SET revoked_at = NULL
+     WHERE id = ?1 AND shul_id = ?2 AND revoked_at IS NOT NULL
+       AND (SELECT COUNT(*) FROM connections WHERE shul_id = ?2 AND ${ACTIVE_ALL}) < ?9
+       AND (SELECT COUNT(*) FROM connections WHERE shul_id = ?2 AND user_id = ?3 AND ${ACTIVE_ALL}) < ?10
+     RETURNING *`,
+  )
+    .bind(id, shul.id, row.user_id, null, null, null, null, now, MAX_PER_SHUL, MAX_PER_USER)
+    .first<ConnectionRow>()
+  if (!updated)
+    throw new HttpError(
+      409,
+      'this shul or person is already at the limit of active connections; revoke one first',
+    )
+  return json({ connection: connectionView({ ...updated, user_name: member.name }, user.id) })
+}
+
 export async function revokeAllConnections(
   request: Request,
   env: Env,

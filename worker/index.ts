@@ -8,6 +8,7 @@ import {
   revokeAllConnections,
   revokeConnection,
   putMemberGrants,
+  restoreConnection,
 } from './connections'
 import {
   approveChange,
@@ -54,6 +55,7 @@ const routes: [method: string, pattern: RegExp, handler: Handler][] = [
   ['POST', /^\/api\/shuls\/([^/]+)\/connections$/, (r, env, [slug]) => createConnection(r, env, slug)],
   ['POST', /^\/api\/shuls\/([^/]+)\/connections\/revoke-all$/, (r, env, [slug]) => revokeAllConnections(r, env, slug)],
   ['PATCH', /^\/api\/shuls\/([^/]+)\/connections\/([^/]+)$/, (r, env, [slug, id]) => patchConnection(r, env, slug, id)],
+  ['POST', /^\/api\/shuls\/([^/]+)\/connections\/([^/]+)\/restore$/, (r, env, [slug, id]) => restoreConnection(r, env, slug, id)],
   ['DELETE', /^\/api\/shuls\/([^/]+)\/connections\/([^/]+)$/, (r, env, [slug, id]) => revokeConnection(r, env, slug, id)],
   ['PUT', /^\/api\/shuls\/([^/]+)\/api$/, (r, env, [slug]) => putApiSettings(r, env, slug)],
   ['GET', /^\/api\/shuls\/([^/]+)\/changes$/, (r, env, [slug], url) => listChanges(r, env, slug, url)],

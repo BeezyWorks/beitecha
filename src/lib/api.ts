@@ -286,6 +286,12 @@ export const api = {
     ).data.connection,
   revokeConnection: async (slug: string, id: string) =>
     void (await request(`/api/shuls/${slug}/connections/${id}`, { method: 'DELETE' })),
+  restoreConnection: async (slug: string, id: string) =>
+    (
+      await request<{ connection: Connection }>(`/api/shuls/${slug}/connections/${id}/restore`, {
+        body: {},
+      })
+    ).data.connection,
   revokeAll: async (slug: string) =>
     (await request<{ revoked: number }>(`/api/shuls/${slug}/connections/revoke-all`, { body: {} }))
       .data,

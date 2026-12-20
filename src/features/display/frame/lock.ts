@@ -21,6 +21,13 @@ export function isLocked(days: DaySchedule[], minutes: Minutes): boolean {
   return candles !== undefined && minutes >= candles - LOCK_MARGIN
 }
 
+/** Whether what's on the screen may no longer change: while it's locked, from shkia on. */
+export function isHeld(days: DaySchedule[], minutes: Minutes): boolean {
+  const [, today] = days
+  if (!isLocked(days, minutes)) return false
+  return holy(today) || minutes >= (today.zmanim.sunset ?? 0)
+}
+
 /** The holy day whose times belong on the screen, and the day before it: the current one until it ends, else the next. */
 export function holyDay(
   days: DaySchedule[],

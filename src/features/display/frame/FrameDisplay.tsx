@@ -11,7 +11,7 @@ import type { ShulFeed } from '@/lib/api'
 import { driftFor, isAsleep } from '../setup'
 import { useDisplayUpkeep } from '../useDisplayUpkeep'
 import { Frame } from './Frame'
-import { isLocked } from './lock'
+import { isHeld, isLocked } from './lock'
 import { INK, WIDTH } from './look'
 import { Words } from './parts'
 import { useTrueClock } from './useTrueClock'
@@ -40,7 +40,9 @@ export function FrameDisplay({
   const held = useRef({ feed: latest, setup: latestSetup })
   const heldDays = useDays(held.current.feed.schedule, addDays(today, -1), 10)
   const locked = known && isLocked(heldDays, minutes)
-  if (!locked) held.current = { feed: latest, setup: latestSetup }
+  // Until shkia, though: the eruv may only be checked on Friday afternoon.
+  const heldFast = known && isHeld(heldDays, minutes)
+  if (!heldFast) held.current = { feed: latest, setup: latestSetup }
   const { feed, setup } = held.current
   const days = useDays(feed.schedule, addDays(today, -1), 10)
   useDisplayUpkeep(slug, today, latestSetup.id, locked || !known)

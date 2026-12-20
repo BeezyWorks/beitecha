@@ -107,6 +107,8 @@ curl -X POST "https://beitecha.baderech.app/v1/shuls/YOUR-SHUL/operations" \
   -d '{"op":"notice.create","kind":"announcement","text":"Kiddush after davening","from":"2026-12-26","to":"2026-12-26"}'
 ```
 
+`"urgent": true` on `notice.create` or `notice.update` keeps a notice across the top of the shul's touch frame until it ends. Keep it for things like "The eruv is down".
+
 Other operations, by the `ref` that `/upcoming` gives:
 
 - `{"op":"sponsor.create","ref":"kiddush@2026-12-26","sponsoredBy":"The Cohens","inHonorOf":"Dovid's bar mitzvah"}`

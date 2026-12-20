@@ -140,6 +140,7 @@ const noticeView = (n: Notice, schedule: Schedule, t: ReturnType<typeof makeT>) 
       ...(n.kind === 'sponsor' && n.eventId && { ref: `${n.eventId}@${n.from}` }),
       eventId: n.eventId,
       category: n.category,
+      urgent: n.urgent,
       hideFromBulletin: n.hideFromBulletin,
       sponsors: n.sponsors,
       title: text(n.title),

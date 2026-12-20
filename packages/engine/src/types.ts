@@ -749,6 +749,8 @@ export interface Notice {
   link?: string
   /** Links with what scanning them does ("To sponsor", "Download the shiur"); the printed week prints each as a QR code. */
   links?: NoticeLink[]
+  /** "The eruv is down": a touch frame keeps it across the top of every page while it runs. Not for a sponsorship. */
+  urgent?: boolean
   /** Keep it off the printed bulletin (it still shows on the display and in the Siddur). */
   hideFromBulletin?: boolean
   /** The connection that created or last changed it. */

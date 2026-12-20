@@ -108,6 +108,8 @@ export type Operation =
       eventId?: string
       category?: string
       link?: string
+      /** Across the top of the shul's touch frame the whole time. */
+      urgent?: boolean
     }
   | {
       op: 'notice.update'
@@ -118,6 +120,7 @@ export type Operation =
       to?: DateString
       category?: string | null
       link?: string | null
+      urgent?: boolean
     }
   | { op: 'notice.delete'; id: string }
   /** Whether the printed bulletin has a notice (not a sponsorship). */
@@ -536,6 +539,10 @@ function checkedCategory(s: Schedule, v: unknown): string {
   return s.settings.noticeCategories?.some((c) => c.id === id) ? id : invalid('category', `${id} is not one of this shul's categories`)
 }
 
+function urgentFlag(v: unknown): boolean | undefined {
+  return v === undefined || typeof v === 'boolean' ? v : invalid('urgent', 'must be true or false')
+}
+
 function noticeCreate(s: Schedule, op: Extract<Operation, { op: 'notice.create' }>, ctx: OperationContext): ApplyResult {
   const ed = new Editor(s, ctx)
   if (!['announcement', 'reminder', 'simcha', 'condolence'].includes(op.kind))
@@ -566,6 +573,7 @@ function noticeCreate(s: Schedule, op: Extract<Operation, { op: 'notice.create' 
     ...(title && { title }),
     text,
     ...(op.link !== undefined && { link: link('link', op.link) }),
+    ...(urgentFlag(op.urgent) && { urgent: true }),
     origin: OWN(ctx),
   }
   ed.put('notices', notice)
@@ -584,8 +592,9 @@ function noticeUpdate(s: Schedule, op: Extract<Operation, { op: 'notice.update' 
   const category = patched(op, 'category', (v) => checkedCategory(s, v), old.category)
   if (category && old.kind !== 'announcement') return invalid('category', 'is only for announcements')
   const url = patched(op, 'link', (v) => link('link', v), old.link)
-  const { title: _t, category: _c, link: _l, to: _to, ...rest } = old
-  ed.put('notices', { ...rest, from, ...(to && to !== from && { to }), ...(title && { title }), ...(category && { category }), text, ...(url && { link: url }), origin: OWN(ctx) } as Notice)
+  const urgent = urgentFlag(op.urgent) ?? old.urgent
+  const { title: _t, category: _c, link: _l, to: _to, urgent: _u, ...rest } = old
+  ed.put('notices', { ...rest, from, ...(to && to !== from && { to }), ...(title && { title }), ...(category && { category }), text, ...(url && { link: url }), ...(urgent && { urgent: true }), origin: OWN(ctx) } as Notice)
   return ed.result(old.id)
 }
 

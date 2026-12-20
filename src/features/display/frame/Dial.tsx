@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import Svg, { Circle, Defs, G, Path, RadialGradient, Stop, Text as SvgText } from 'react-native-svg'
 
 import { useT } from '@/features/luach/language'
-import { DAY_RING, DIAL, eased, FACE, FACE_BOLD, INK, MOON, WIDTH } from './look'
+import { DIAL, eased, FACE, FACE_BOLD, INK, RING, WIDTH } from './look'
 import { dialArc, mix, moonPath, onDial, sunTimes } from './solar'
 import { words } from './words'
 
@@ -17,8 +17,8 @@ const NEAR = 4 * 60
 
 /** The ring's color a fraction of the way through the day. */
 function dayColor(at: number) {
-  const x = Math.max(0, Math.min(0.9999, at)) * (DAY_RING.length - 1)
-  return mix(DAY_RING[Math.floor(x)], DAY_RING[Math.floor(x) + 1], x % 1)
+  const x = Math.max(0, Math.min(0.9999, at)) * (RING.day.length - 1)
+  return mix(RING.day[Math.floor(x)], RING.day[Math.floor(x) + 1], x % 1)
 }
 
 /**
@@ -63,6 +63,17 @@ export function Dial({
     [w.havdalah, out ? z.havdalah : undefined],
     [w.fastEnds, fastEnds],
   ]
+  const light = (a: Minutes, b: Minutes) =>
+    Array.from({ length: SLICES }, (_, i) => {
+      const from = Math.max(a, rise + i * slice)
+      const to = Math.min(b, rise + (i + 1) * slice)
+      if (from >= to) return null
+      // Each runs a little under the next, so no seam shows.
+      const d = dialArc(from, Math.min(to + 0.6, b), cx, cy, r)
+      return (
+        <Path key={i} d={d} stroke={dayColor((i + 0.5) / SLICES)} strokeWidth={BAND} fill="none" />
+      )
+    })
   const near = next !== undefined && next > minutes && next - minutes <= NEAR
   return (
     <Svg width={WIDTH} height={height} style={{ overflow: 'visible' }}>
@@ -78,9 +89,9 @@ export function Dial({
           <Stop offset="1" stopColor={sunUp ? '#ff9d4a' : '#5f82c4'} stopOpacity={0} />
         </RadialGradient>
         <RadialGradient id="frame-face">
-          <Stop offset="0" stopColor="#ffffff" stopOpacity={0.07} />
-          <Stop offset="0.72" stopColor="#ffffff" stopOpacity={0.02} />
-          <Stop offset="1" stopColor="#000000" stopOpacity={0.28} />
+          <Stop offset="0" stopColor="#ffffff" stopOpacity={0.04} />
+          <Stop offset="0.72" stopColor="#ffffff" stopOpacity={0.04} />
+          <Stop offset="1" stopColor="#ffffff" stopOpacity={0.04} />
         </RadialGradient>
       </Defs>
 
@@ -90,14 +101,19 @@ export function Dial({
         cy={body.y}
         r={300}
         fill="url(#frame-glow)"
-        opacity={sunUp ? 0.55 : 0.35}
+        opacity={sunUp ? 0.7 : 0.42}
       />
       <Circle cx={cx} cy={cy} r={r - BAND / 2} fill="url(#frame-face)" />
 
       {/* The night's part of the ring. */}
-      <Circle cx={cx} cy={cy} r={r} stroke="#1a3a60" strokeWidth={BAND} fill="none" />
-      <Circle cx={cx} cy={cy} r={r + BAND / 2 + 1} stroke="#4c7099" strokeWidth={1} fill="none" />
-      <Circle cx={cx} cy={cy} r={r - BAND / 2 - 1} stroke="#4c7099" strokeWidth={1} fill="none" />
+      <Circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        stroke={sunUp ? RING.night : RING.afterDark}
+        strokeWidth={BAND}
+        fill="none"
+      />
 
       {/* Its bloom, then the day itself. */}
       {[84, 76, 68, 60, 52, 46].map((width) => (
@@ -105,35 +121,14 @@ export function Dial({
           key={width}
           d={dialArc(rise, set, cx, cy, r)}
           stroke="#ffc877"
-          strokeOpacity={sunUp ? 0.04 : 0.012}
+          strokeOpacity={sunUp ? 0.024 : 0.007}
           strokeWidth={width}
           fill="none"
         />
       ))}
-      {Array.from({ length: SLICES }, (_, i) => {
-        const from = rise + i * slice
-        const to = from + slice
-        // Each runs a little under the next, so no seam shows.
-        const piece = (a: Minutes, b: Minutes, opacity: number) => (
-          <Path
-            d={dialArc(a, Math.min(b + 0.6, set), cx, cy, r)}
-            stroke={
-              opacity === 1
-                ? dayColor((i + 0.5) / SLICES)
-                : mix('#1a3a60', dayColor((i + 0.5) / SLICES), opacity)
-            }
-            strokeWidth={BAND}
-            fill="none"
-          />
-        )
-        const lit = sunUp ? Math.max(from, minutes) : to
-        return (
-          <G key={i}>
-            {lit > from && piece(from, Math.min(lit, to), 0.36)}
-            {lit < to && piece(lit, to, 1)}
-          </G>
-        )
-      })}
+      {/* What's over keeps a little of its light, the same color and fainter. */}
+      <G opacity={RING.past}>{light(rise, sunUp ? minutes : set)}</G>
+      {sunUp && light(minutes, set)}
       {labels.map(([name, m]) => {
         if (m === undefined) return null
         const line = (a: number, b: number) => {
@@ -143,10 +138,10 @@ export function Dial({
         }
         return (
           <G key={name}>
-            <Path d={line(r - BAND / 2, r + BAND / 2)} stroke={INK.deep} strokeWidth={5} />
+            <Path d={line(r - BAND / 2, r + BAND / 2)} stroke={RING.notch} strokeWidth={5} />
             <Path
               d={line(r + BAND / 2 + 2, r + BAND / 2 + 20)}
-              stroke={INK.gold}
+              stroke={INK.faint}
               strokeWidth={3}
               strokeLinecap="round"
               strokeOpacity={m < minutes ? 0.5 : 1}
@@ -164,7 +159,7 @@ export function Dial({
           <Path
             key={i}
             d={`M${a.x} ${a.y}L${b.x} ${b.y}`}
-            stroke="#c5d6ea"
+            stroke={INK.text}
             strokeWidth={whole ? 2.2 : 1.1}
             strokeOpacity={whole ? 0.75 : 0.35}
           />
@@ -193,9 +188,9 @@ export function Dial({
       ) : (
         <>
           <Circle cx={body.x} cy={body.y} r={66} fill="url(#frame-glow)" />
-          <Circle cx={body.x} cy={body.y} r={26} fill="#27456d" />
+          <Circle cx={body.x} cy={body.y} r={26} fill={RING.moonDark} />
           <G transform={`translate(${body.x} ${body.y})`}>
-            <Path d={moonPath(hebrewDay, 26)} fill={MOON} />
+            <Path d={moonPath(hebrewDay, 26)} fill={RING.moon} />
           </G>
         </>
       )}
@@ -234,7 +229,7 @@ export function Dial({
                 textAnchor={anchor}
                 fontFamily={FACE_BOLD}
                 fontSize={25}
-                fill={INK.gold}
+                fill={INK.text}
               >
                 {t.clock(m)}
               </SvgText>

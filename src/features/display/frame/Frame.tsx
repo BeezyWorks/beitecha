@@ -46,7 +46,8 @@ import {
   useTefilaRows,
 } from './panels'
 import { byTime, isPast, TimeRow, useRows, Words } from './parts'
-import { mix, skyAt, sunTimes } from './solar'
+import { Banner, urgentNotices } from './Banner'
+import { skyAt, sunTimes } from './solar'
 import { words } from './words'
 
 const TABS = [
@@ -77,7 +78,7 @@ export interface FrameProps {
  * keys. A key opens its page and the dial moves into the corner. On Shabbos and Yom Tov the keys are gone, nothing
  * takes a touch, and the day's pages turn by themselves beneath the dial.
  */
-export function Frame({ schedule, setup, days, minutes, height, initialTab }: FrameProps) {
+export function Frame({ schedule, setup, days, minutes, height: whole, initialTab }: FrameProps) {
   const t = useT()
   const [, today, tomorrow] = days
   const locked = isLocked(days, minutes)
@@ -111,6 +112,10 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
   // It goes on being Shabbos from shkia to Havdalah; between two days of Yom Tov the second begins.
   const lingers = locked && holy(today) && !(tomorrow && holy(tomorrow))
   const named = lingers ? today : hebrewDay
+  const urgent = urgentNotices(today, hebrewDay)
+  const [bannerH, setBannerH] = useState(0)
+  // Everything else is laid out in what an urgent notice leaves.
+  const height = whole - (urgent.length ? bannerH : 0)
   const notes = useNotes(schedule)(named, named !== today)
   const fast = useFast(schedule, today, hebrewDay, minutes)
   const sky = skyAt(today.zmanim, minutes)
@@ -136,69 +141,71 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
       ref={root}
       pointerEvents={locked ? 'none' : 'auto'}
       style={[
-        { width: WIDTH, height, overflow: 'hidden', backgroundColor: INK.deep },
+        { width: WIDTH, height: whole, overflow: 'hidden', backgroundColor: INK.deep },
         web({
-          // The room takes a little of the sky outside.
-          backgroundImage: `radial-gradient(130% 70% at 50% 24%, ${mix(INK.base, sky.mid, 0.34)} 0%, ${mix(INK.base, sky.top, 0.2)} 42%, ${INK.deep} 100%)`,
+          backgroundImage: `linear-gradient(180deg, ${sky.top} 10%, ${sky.low} 100%)`,
           userSelect: 'none',
           touchAction: locked ? 'none' : 'manipulation',
           direction: t.rtl ? 'rtl' : 'ltr',
         }),
       ]}
     >
-      <DialPlace size={size}>
-        <Dial
-          day={today}
+      {urgent.length > 0 && <Banner notices={urgent} onHeight={setBannerH} />}
+      <View style={{ height }}>
+        <DialPlace size={size}>
+          <Dial
+            day={today}
+            minutes={minutes}
+            hebrewDay={hebrewDay.hebrew.day}
+            next={minyan?.minutes ?? undefined}
+            fastEnds={today.tags.includes('fast') ? today.zmanim.fastEnds : undefined}
+            small={size !== 'full'}
+          />
+        </DialPlace>
+        <Heading
+          today={today}
+          hebrewDay={hebrewDay}
+          named={named}
+          notes={notes}
+          fast={fast}
           minutes={minutes}
-          hebrewDay={hebrewDay.hebrew.day}
-          next={minyan?.minutes ?? undefined}
-          fastEnds={today.tags.includes('fast') ? today.zmanim.fastEnds : undefined}
-          small={size !== 'full'}
+          size={size}
+          onClose={() => setTab(null)}
         />
-      </DialPlace>
-      <Heading
-        today={today}
-        hebrewDay={hebrewDay}
-        named={named}
-        notes={notes}
-        fast={fast}
-        minutes={minutes}
-        size={size}
-        onClose={() => setTab(null)}
-      />
-      {open ? (
-        <View
-          key={open}
-          style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, height: panel.height }}
-        >
-          {open === 'luach' && <LuachPanel {...panel} />}
-          {open === 'tefila' && <TefilaPanel {...panel} />}
-          {open === 'shiurim' && <ShiurimPanel {...panel} />}
-          {open === 'news' && <NewsPanel {...panel} links={links} show={show} />}
-        </View>
-      ) : locked ? (
-        <View style={{ position: 'absolute', top: HOLY_H, left: 0, right: 0 }}>
-          <HolyPages
-            days={days}
-            schedule={schedule}
-            minutes={minutes}
-            height={height - HOLY_H}
-            show={show}
-            pinned={<Pinned days={days} minutes={minutes} />}
-          />
-        </View>
-      ) : (
-        <View style={{ position: 'absolute', top: DIAL.height, left: 0, right: 0 }}>
-          <Home
-            today={today}
-            tomorrow={tomorrow}
-            minutes={minutes}
-            height={height - DIAL.height - TABS_H}
-            notices={show('notices') ? today.notices : []}
-          />
-        </View>
-      )}
-      {!locked && <TabBar open={open} onPress={(k) => setTab(k === open ? null : k)} />}
+        {open ? (
+          <View
+            key={open}
+            style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, height: panel.height }}
+          >
+            {open === 'luach' && <LuachPanel {...panel} />}
+            {open === 'tefila' && <TefilaPanel {...panel} />}
+            {open === 'shiurim' && <ShiurimPanel {...panel} />}
+            {open === 'news' && <NewsPanel {...panel} links={links} show={show} />}
+          </View>
+        ) : locked ? (
+          <View style={{ position: 'absolute', top: HOLY_H, left: 0, right: 0 }}>
+            <HolyPages
+              days={days}
+              schedule={schedule}
+              minutes={minutes}
+              height={height - HOLY_H}
+              show={show}
+              pinned={<Pinned days={days} minutes={minutes} />}
+            />
+          </View>
+        ) : (
+          <View style={{ position: 'absolute', top: DIAL.height, left: 0, right: 0 }}>
+            <Home
+              today={today}
+              tomorrow={tomorrow}
+              minutes={minutes}
+              height={height - DIAL.height - TABS_H}
+              notices={show('notices') ? today.notices : []}
+            />
+          </View>
+        )}
+        {!locked && <TabBar open={open} onPress={(k) => setTab(k === open ? null : k)} />}
+      </View>
     </View>
   )
 }
@@ -276,7 +283,6 @@ function Heading({
     eased('opacity', shown ? 520 : 120),
   ]
   const start = { textAlign: t.rtl ? 'right' : 'left' } as const
-  const glow = web({ textShadow: '0 0 44px rgba(255, 214, 140, 0.35)' }) as TextStyle
   return (
     <>
       <View
@@ -294,13 +300,10 @@ function Heading({
           },
         ]}
       >
-        <Words size={40} bold color={INK.gold} lines={1}>
+        <Words size={40} bold color={INK.text} lines={1}>
           {hebrewDate(hebrewDay)}
         </Words>
-        <Words
-          size={clock.length > 4 ? 162 : 186}
-          style={{ lineHeight: 186, letterSpacing: -4, ...glow }}
-        >
+        <Words size={clock.length > 4 ? 162 : 186} style={{ lineHeight: 186, letterSpacing: -4 }}>
           {clock}
         </Words>
         <Words size={26} color={INK.soft} lines={1}>
@@ -346,13 +349,10 @@ function Heading({
           { left: 392, right: SIDE - 8, height: HOLY_H, justifyContent: 'center' },
         ]}
       >
-        <Words
-          size={clock.length > 4 ? 142 : 168}
-          style={{ lineHeight: 146, letterSpacing: -4, ...glow }}
-        >
+        <Words size={clock.length > 4 ? 142 : 168} style={{ lineHeight: 146, letterSpacing: -4 }}>
           {clock}
         </Words>
-        <Words size={40} bold color={INK.gold} lines={1} style={start}>
+        <Words size={40} bold color={INK.text} lines={1} style={start}>
           {hebrewDate(hebrewDay)}
         </Words>
         <Words size={25} color={INK.soft} lines={1}>
@@ -410,7 +410,7 @@ function Heading({
           {clock}
         </Words>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Words size={27} bold color={INK.gold} lines={1} style={start}>
+          <Words size={27} bold color={INK.text} lines={1} style={start}>
             {hebrewDate(hebrewDay)}
           </Words>
           <Words size={20} color={INK.soft} lines={2}>
@@ -456,7 +456,7 @@ function Pinned({ days, minutes }: { days: DaySchedule[]; minutes: Minutes }) {
         marginHorizontal: SIDE,
         borderTopWidth: 1.5,
         borderBottomWidth: 1.5,
-        borderColor: 'rgba(246, 207, 135, 0.4)',
+        borderColor: INK.rule,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -523,7 +523,9 @@ function Home({
   const over = !left.some((r) => !r.cancelled && !r.untimed)
   const rows = over && tomorrow ? rowsFor(tomorrow) : left
   const next = rows.find((r) => !r.cancelled && !r.untimed)
-  const ticker = useTicker(notices)
+  const sponsors = useTicker(notices)
+  // Under an urgent notice there may be room for one or the other, and the minyanim come first.
+  const ticker = height >= NEXT_H + ROW_H + TICKER_H ? sponsors : undefined
   const room = height - NEXT_H - (ticker ? TICKER_H : 20)
   const fits = Math.max(0, Math.floor(room / ROW_H))
   const rest = rows.filter((r) => r !== next).slice(0, fits)
@@ -546,7 +548,7 @@ function Home({
           alignItems: 'center',
           gap: 20,
           borderBottomWidth: 1.5,
-          borderBottomColor: 'rgba(246, 207, 135, 0.4)',
+          borderBottomColor: INK.rule,
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -653,7 +655,7 @@ function Ticker({ item, turn, onDone }: NonNullable<ReturnType<typeof useTicker>
         eased('opacity', FADE_MS),
       ]}
     >
-      <Words size={22} bold color={INK.gold} lines={1}>
+      <Words size={22} bold color={INK.text} lines={1}>
         {item.label}
       </Words>
       <View style={{ height: TICKER_ROOM, overflow: 'hidden' }}>
@@ -712,8 +714,8 @@ function TabBar({ open, onPress }: { open: Tab | null; onPress: (k: Tab) => void
               ...keyStyle(on, pressed),
             ]}
           >
-            <Icon size={42} color={on ? INK.onGold : INK.gold} strokeWidth={1.75} />
-            <Words size={20.5} bold color={on ? INK.onGold : INK.text} lines={1}>
+            <Icon size={42} color={on ? INK.onKey : INK.text} strokeWidth={1.75} />
+            <Words size={20.5} bold color={on ? INK.onKey : INK.text} lines={1}>
               {w[key]}
             </Words>
           </Pressable>

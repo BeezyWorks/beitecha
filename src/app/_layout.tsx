@@ -34,7 +34,7 @@ function RootNavigator() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts(DesignFonts)
+  const [fontsLoaded, fontsFailed] = useFonts(DesignFonts)
   const refresh = useAccount((s) => s.refresh)
 
   useEffect(() => {
@@ -45,7 +45,8 @@ export default function RootLayout() {
     if (fontsLoaded) pairHebrewHeaders()
   }, [fontsLoaded])
 
-  if (!fontsLoaded) return null
+  // A plain font beats a blank screen.
+  if (!fontsLoaded && !fontsFailed) return null
 
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>

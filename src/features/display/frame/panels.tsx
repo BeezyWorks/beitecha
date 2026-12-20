@@ -88,10 +88,10 @@ function DayStrip({
               { borderRadius: 16 },
             ]}
           >
-            <Words size={20} color={on ? INK.onGold : INK.soft}>
+            <Words size={20} color={on ? INK.onKey : INK.soft}>
               {t.weekdayShort(d.weekday)}
             </Words>
-            <Words size={30} bold color={on ? INK.onGold : INK.text}>
+            <Words size={30} bold color={on ? INK.onKey : INK.text}>
               {Number(d.date.slice(8))}
             </Words>
           </Pressable>
@@ -187,8 +187,8 @@ export function Notes({
     >
       {notes.map((n) => (
         <View key={n} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: INK.goldDeep }} />
-          <Words size={s} color={INK.gold} lines={1}>
+          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: INK.gold }} />
+          <Words size={s} color={INK.text} lines={1}>
             {n}
           </Words>
         </View>
@@ -282,7 +282,7 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
             <View
               style={[
                 { ...RAIL, top: y(0), height: Math.min(now, rows.length - 1) * h },
-                web({ backgroundImage: 'linear-gradient(180deg, #7a5a34, #f6cf87)' }),
+                { backgroundColor: INK.gold },
               ]}
             />
           )}
@@ -299,8 +299,8 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
                     height: next ? 20 : 14,
                     borderRadius: 10,
                     borderWidth: next ? 4 : 2,
-                    borderColor: past ? '#b08a4e' : next ? INK.gold : INK.keyEdge,
-                    backgroundColor: past ? '#b08a4e' : INK.base,
+                    borderColor: past || next ? INK.gold : INK.rule,
+                    backgroundColor: past ? INK.gold : 'transparent',
                   }}
                 />
               </View>
@@ -341,9 +341,9 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
                 width: 24,
                 height: 24,
                 borderRadius: 12,
-                backgroundColor: '#fff3cf',
+                backgroundColor: INK.gold,
               },
-              web({ boxShadow: '0 0 22px 8px rgba(255, 200, 110, 0.65)' }),
+              web({ boxShadow: '0 0 0 7px ' + INK.goldWash }),
             ]}
           />
         )}
@@ -472,7 +472,7 @@ function Break() {
         marginTop: 14,
         marginBottom: 24,
         height: 1.5,
-        backgroundColor: 'rgba(246, 207, 135, 0.4)',
+        backgroundColor: INK.rule,
       }}
     />
   )
@@ -489,10 +489,10 @@ export function NewsHeading({ title, aside }: { title: string; aside?: string })
           gap: 16,
           paddingBottom: 8,
           borderBottomWidth: 1.5,
-          borderBottomColor: 'rgba(246, 207, 135, 0.4)',
+          borderBottomColor: INK.rule,
         }}
       >
-        <Words size={36} bold color={INK.gold}>
+        <Words size={36} bold color={INK.text}>
           {title}
         </Words>
         {!!aside && (
@@ -793,7 +793,7 @@ export function NewsPanel({
                   { borderRadius: 16 },
                 ]}
               >
-                <Words size={23} bold color={b.key === here ? INK.onGold : INK.text}>
+                <Words size={23} bold color={b.key === here ? INK.onKey : INK.text}>
                   {b.heading}
                 </Words>
               </Pressable>
@@ -835,9 +835,9 @@ export function NewsPanel({
             gap: 28,
             paddingHorizontal: SIDE,
             paddingVertical: 22,
-            backgroundColor: 'rgba(255, 255, 255, 0.05)',
+            backgroundColor: INK.panel,
             borderTopWidth: 1.5,
-            borderTopColor: 'rgba(246, 207, 135, 0.4)',
+            borderTopColor: INK.rule,
           }}
         >
           {links.slice(0, 3).map((l) => (

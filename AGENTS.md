@@ -171,15 +171,22 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
   (`location.israel`); meanwhile it turns by itself between the day's one schedule
   (minyanim and shiurim together, what's over dimmed, on as many pages as it needs) and pages of announcements (`HolyPages.tsx`)
-  with the shiur before Mincha, Mincha and tzeis pinned above them until each passes (`headlines.ts`), hides the QR codes, and ignores new data, settings and code.
+  with the shiur before Mincha, Mincha and tzeis pinned above them until each passes (`headlines.ts`), hides the QR codes, and ignores new settings and code.
   What changes in davening (`nusachNotes` in the engine) is under the dial, and a fast's name and end in it.
   Announcements have a section per thing sponsored: `sponsoredBy`, then `inHonorOf`. One with no `sponsoredBy` is shown as
   it was written; never split its text.
+  An `urgent` notice ("The eruv is down") is a banner across the top of every page, weekday and Shabbos (`Banner.tsx`); the
+  rest is laid out in what it leaves. New data is taken until shkia (`isHeld`), though touch stops before candles.
+  Behind it all is the sky at that hour (`skyAt`), which changes a little each minute.
   Its clock is corrected by the server's `Date` header (`useTrueClock`: a frame forgets the time in a power cut) and shows
   no times rather than wrong ones. `?at=2026-12-25T16:30` pretends a time. Its look is its own (`look.ts`), the one
   place besides the listed components with raw colors. The admin's preview draws the same `Frame` from the draft.
 - **Display upkeep** (`useDisplayUpkeep`): heartbeat every 5 min (capped at 20 displays per shul), wake lock, hidden
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).
+
+- **A display starts with no internet** (`display/offline.ts`, `public/display-sw.js`): a service worker for `/<slug>/display` only
+  keeps the page that last ran, with its code and fonts; the schedule is in localStorage (`useShulFeed`). A newer build is
+  shown only once its code has arrived too.
 
 - **Bulletin importer (`importer/`).** The owner's private tool for one shul, not a product feature: reads its PDF
   bulletin by position and headings (no AI). A container on the owner's Pi watches Gmail and publishes

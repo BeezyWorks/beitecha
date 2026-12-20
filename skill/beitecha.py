@@ -150,9 +150,9 @@ def build(a):
         op.update(target(a))
         return op
     if c == "add-notice":
-        return put({"op": "notice.create", "kind": a.kind, "text": a.text}, title=a.title, **{"from": a.from_, "to": a.to}, link=a.link, category=a.category)
+        return put({"op": "notice.create", "kind": a.kind, "text": a.text}, title=a.title, **{"from": a.from_, "to": a.to}, link=a.link, category=a.category, urgent=True if a.urgent else None)
     if c == "edit-notice":
-        return put({"op": "notice.update", "id": a.id}, title=a.title, text=a.text, **{"from": a.from_, "to": a.to}, link=a.link)
+        return put({"op": "notice.update", "id": a.id}, title=a.title, text=a.text, **{"from": a.from_, "to": a.to}, link=a.link, urgent=None if a.urgent is None else a.urgent == "yes")
     if c == "remove-notice":
         return {"op": "notice.delete", "id": a.id}
     if c == "cancel":
@@ -258,8 +258,10 @@ def parser():
     s.add_argument("--kind", required=True, choices=["announcement", "reminder", "simcha", "condolence"])
     s.add_argument("--text", required=True); s.add_argument("--title"); s.add_argument("--from", dest="from_")
     s.add_argument("--to"); s.add_argument("--link"); s.add_argument("--category")
+    s.add_argument("--urgent", action="store_true", help="across the top of the touch frame until it ends")
     s = cmd("edit-notice", "change a notice"); s.add_argument("--id", required=True); s.add_argument("--title")
     s.add_argument("--text"); s.add_argument("--from", dest="from_"); s.add_argument("--to"); s.add_argument("--link")
+    s.add_argument("--urgent", choices=["yes", "no"])
     s = cmd("remove-notice", "remove a notice"); s.add_argument("--id", required=True)
 
     s = cmd("cancel", "cancel one occurrence (minyanim go to a gabbai)"); ref_args(s); s.add_argument("--note")

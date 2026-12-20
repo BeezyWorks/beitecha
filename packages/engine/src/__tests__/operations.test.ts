@@ -171,6 +171,16 @@ describe('sponsorships', () => {
 describe('notices', () => {
   const create: Operation = { op: 'notice.create', kind: 'announcement', text: 'Kiddush club meets Sunday' }
 
+  it('marks a notice urgent, keeps that through an edit, and takes it off', () => {
+    const s = apply(base, { ...create, urgent: true } as Operation)
+    const id = s.notices[0].id
+    expect(s.notices[0].urgent).toBe(true)
+    const edited = apply(s, { op: 'notice.update', id, text: 'The eruv is still down' })
+    expect(edited.notices[0].urgent).toBe(true)
+    expect(apply(edited, { op: 'notice.update', id, urgent: false }).notices[0]).not.toHaveProperty('urgent')
+    expect(err(run(s, { op: 'notice.update', id, urgent: 'yes' } as never)).code).toBe('invalid')
+  })
+
   it('creates with from today and to from + 14 days', () => {
     const r = ok(run(base, create))
     expect(r.schedule.notices[0]).toMatchObject({ kind: 'announcement', from: today, to: '2026-11-11', text: { en: 'Kiddush club meets Sunday' }, origin: { connectionId: 'conn1' } })

@@ -15,9 +15,12 @@ const BUILT = Date.UTC(2026, 11, 1)
 let offset: number | null = null
 
 async function askServer(): Promise<boolean> {
+  // A router that's up with no internet behind it can leave a request hanging.
+  const gaveUp = new AbortController()
+  const timer = setTimeout(() => gaveUp.abort(), 15_000)
   try {
     const sent = Date.now()
-    const res = await fetch(`${API_URL}/health`, { cache: 'no-store' })
+    const res = await fetch(`${API_URL}/health`, { cache: 'no-store', signal: gaveUp.signal })
     const got = Date.now()
     const server = Date.parse(res.headers.get('date') ?? '')
     if (!res.ok || Number.isNaN(server)) return false
@@ -27,6 +30,8 @@ async function askServer(): Promise<boolean> {
     return true
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 

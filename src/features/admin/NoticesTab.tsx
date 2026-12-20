@@ -338,6 +338,22 @@ export function NoticeForm({
       {!isSponsor && (
         <Stack direction="row" align="center" gap="md">
           <Stack grow width={0}>
+            <Text variant="body">Urgent</Text>
+            <Text variant="caption" color={SemanticColor.TextSecondary}>
+              For “The eruv is down”. It stays across the top of the touch frame, on weekdays and
+              Shabbos, until its last day is over. Publish it before shkia for Shabbos.
+            </Text>
+          </Stack>
+          <ToggleSwitch
+            value={!!n.urgent}
+            onValueChange={(on) => setN({ ...n, urgent: on || undefined })}
+            accessibilityLabel="Urgent"
+          />
+        </Stack>
+      )}
+      {!isSponsor && (
+        <Stack direction="row" align="center" gap="md">
+          <Stack grow width={0}>
             <Text variant="body">On the bulletin</Text>
             <Text variant="caption" color={SemanticColor.TextSecondary}>
               Off keeps it off the printed bulletin. The display and the Siddur still show it.
@@ -718,7 +734,9 @@ function rowWhen(n: Notice): string {
     n.to && n.to !== n.from
       ? `${civilDateShort(n.from)} – ${civilDateShort(n.to)}`
       : civilDateShort(n.from)
-  return n.hideFromBulletin ? `${days} · Not on the bulletin` : days
+  return [days, n.urgent && 'Urgent', n.hideFromBulletin && 'Not on the bulletin']
+    .filter(Boolean)
+    .join(' · ')
 }
 
 /**

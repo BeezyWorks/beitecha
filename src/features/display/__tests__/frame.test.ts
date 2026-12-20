@@ -1,7 +1,8 @@
 import { Calendar, starterSchedule, type DateString } from '@beitecha/engine'
 
 import { headlines } from '../frame/headlines'
-import { holyDay, isLocked, LOCK_MARGIN } from '../frame/lock'
+import { holyDay, isHeld, isLocked, LOCK_MARGIN } from '../frame/lock'
+import { urgentNotices } from '../frame/Banner'
 import { dialArc, moonPath, onDial, skyAt } from '../frame/solar'
 import { isPast, rowStates, type Row } from '../frame/parts'
 import { chanukahDay, hebrewDate, omerDay, sponsorLines } from '../frame/panels'
@@ -229,4 +230,30 @@ it('counts the days of Chanukah and of the Omer', () => {
 it('writes the Hebrew date without geresh or gershayim', () => {
   expect(hebrewDate(from('2026-12-20')[1])).toBe('י טבת תשפז')
   expect(hebrewDate(from('2026-12-21')[1])).toBe('יא טבת תשפז')
+})
+
+it('takes new notices until shkia on Friday, then holds what it has until Havdalah', () => {
+  const friday = from('2026-12-25')
+  const { sunset } = friday[1].zmanim
+  expect(isLocked(friday, sunset! - 5)).toBe(true)
+  expect(isHeld(friday, sunset! - 5)).toBe(false)
+  expect(isHeld(friday, sunset!)).toBe(true)
+  const shabbos = from('2026-12-26')
+  expect(isHeld(shabbos, 10 * 60)).toBe(true)
+  expect(isHeld(shabbos, 22 * 60)).toBe(false)
+})
+
+it("puts only urgent notices in the banner, each once, with tonight's from shkia", () => {
+  const n = (id: string, urgent?: boolean) => ({
+    id,
+    urgent,
+    kind: 'announcement',
+    from: '',
+    text: { en: id },
+  })
+  const day = (...notices: unknown[]) => ({ notices }) as never
+  const friday = day(n('eruv', true), n('swap'))
+  const ids = (a: never, b: never) => urgentNotices(a, b).map((x) => x.id)
+  expect(ids(friday, friday)).toEqual(['eruv'])
+  expect(ids(friday, day(n('eruv', true), n('water', true)))).toEqual(['eruv', 'water'])
 })

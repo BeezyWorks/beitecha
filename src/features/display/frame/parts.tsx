@@ -147,9 +147,7 @@ export function TimeRow({
         next && { borderRadius: 16 },
         next &&
           web({
-            backgroundImage:
-              'linear-gradient(90deg, rgba(246, 207, 135, 0.2), rgba(246, 207, 135, 0.05))',
-            boxShadow: 'inset 0 0 0 1.5px rgba(246, 207, 135, 0.45)',
+            backgroundColor: INK.goldWash,
           }),
       ]}
     >

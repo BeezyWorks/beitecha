@@ -208,7 +208,7 @@ export function HolyPages({
             {page.map((g) => (
               <View key={g.key}>
                 <View style={{ height: unit * HEADING, justifyContent: 'flex-end' }}>
-                  <Words size={Math.min(36, unit * 0.68)} bold color={INK.gold} lines={1}>
+                  <Words size={Math.min(36, unit * 0.68)} bold color={INK.text} lines={1}>
                     {g.continued ? words(t.lang).continued(g.title) : g.title}
                   </Words>
                 </View>

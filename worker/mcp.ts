@@ -218,6 +218,11 @@ const PERSON = {
   hebrewDate: HEBREW_DATE,
   hideFromBulletin: { type: 'boolean', description: 'Keep it off the printed bulletin' },
 }
+const URGENT = {
+  type: 'boolean',
+  description:
+    'True only for what everyone must see now ("The eruv is down"): a touch frame keeps it across the top of every page until it ends. Give it a short title and an early "to"',
+}
 const PERSON_REF = {
   id: str('The id returned when it was added'),
   match: str('Part of the name; must match exactly one entry, else you get the candidates'),
@@ -444,7 +449,7 @@ const TOOLS: Tool[] = [
     destructive: true,
   }),
   write(
-    (a) => pick('notice.create', a, ['kind', 'title', 'text', 'from', 'to', 'link', 'category']),
+    (a) => pick('notice.create', a, ['kind', 'title', 'text', 'from', 'to', 'link', 'category', 'urgent']),
     {
       name: 'add_notice',
       title: 'Add a notice',
@@ -458,11 +463,12 @@ const TOOLS: Tool[] = [
         to: date('Last day shown'),
         link: str('An https link for details or sign-up'),
         category: str('Announcement category, if she names one'),
+        urgent: URGENT,
       },
       required: ['kind', 'text'],
     },
   ),
-  write((a) => pick('notice.update', a, ['id', 'title', 'text', 'from', 'to', 'link']), {
+  write((a) => pick('notice.update', a, ['id', 'title', 'text', 'from', 'to', 'link', 'urgent']), {
     name: 'edit_notice',
     title: 'Edit a notice',
     description:
@@ -474,6 +480,7 @@ const TOOLS: Tool[] = [
       from: date('New first day'),
       to: date('New last day'),
       link: str('New https link'),
+      urgent: URGENT,
     },
     required: ['id'],
   }),
@@ -1191,7 +1198,7 @@ function noticesText(res: Record<string, any>): string {
       ]
         .filter(Boolean)
         .join(' — ')
-      return `- id ${n.id} · ${n.kind}${n.ref ? ` · ref ${n.ref}` : ''} · ${n.from}${n.to && n.to !== n.from ? ` to ${n.to}` : ''}${n.current ? ' (showing now)' : ''}${n.hideFromBulletin ? ' · not on the bulletin' : ''} · ${what}`
+      return `- id ${n.id} · ${n.kind}${n.ref ? ` · ref ${n.ref}` : ''} · ${n.from}${n.to && n.to !== n.from ? ` to ${n.to}` : ''}${n.current ? ' (showing now)' : ''}${n.urgent ? ' · urgent' : ''}${n.hideFromBulletin ? ' · not on the bulletin' : ''} · ${what}`
     })
     .join('\n')}`
 }

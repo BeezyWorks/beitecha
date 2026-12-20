@@ -21,6 +21,7 @@ import { useShulFeed } from '@/features/luach/useShulFeed'
 import type { ShulFeed } from '@/lib/api'
 import { Board, CANVAS } from './Board'
 import { FrameDisplay } from './frame/FrameDisplay'
+import { useOfflineStart } from './offline'
 import { driftFor, findSetup, isAsleep } from './setup'
 import { useDisplayUpkeep } from './useDisplayUpkeep'
 
@@ -29,6 +30,7 @@ const POLL_MS = 5 * 60_000
 /** A display's address: a monitor to point a TV's browser at and leave, or a touch frame. `setup` is the id in `/<slug>/display/<id>`. */
 export function DisplayScreen({ slug, setup: setupId }: { slug: string; setup?: string }) {
   const { feed, notFound } = useShulFeed(slug, POLL_MS)
+  useOfflineStart(slug)
   usePageTitle(
     feed
       ? `${makeT(feed.schedule.settings.language).text(feed.profile.name)} · Display`

@@ -14,15 +14,16 @@ import {
   type Notice,
   type NoticeLink,
   type Schedule,
+  type ZmanId,
 } from '@beitecha/engine'
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
 import { occasionList, rememberedHeading, yahrzeitList } from '@/features/luach/remembered'
-import { hasSponsor, sponsorGroups } from '@/features/luach/sponsorGroups'
-import { SIDE } from './look'
-import { byTime, rowStates, TimeRow, useGround, useRows, Words, type Row } from './parts'
+import { holy } from '../setup'
+import { INK, keyStyle, SIDE, web } from './look'
+import { byTime, rowStates, TimeRow, useRows, Words, type Row } from './parts'
 import { words } from './words'
 
 export interface PanelProps {
@@ -35,7 +36,7 @@ export interface PanelProps {
 }
 
 const STRIP_H = 104
-const PAD_TOP = 30
+const PAD_TOP = 14
 /** A list's rows fill the panel within these heights, and scroll when there are too many. */
 const ROW_MIN = 50
 const ROW_MAX = 74
@@ -67,11 +68,10 @@ function DayStrip({
   onPick: (i: number) => void
 }) {
   const t = useT()
-  const ground = useGround()
   return (
     <View
       accessibilityRole="tablist"
-      style={{ flexDirection: 'row', gap: 8, paddingHorizontal: SIDE - 8, height: STRIP_H - 14 }}
+      style={{ flexDirection: 'row', gap: 10, paddingHorizontal: SIDE - 16, height: STRIP_H - 14 }}
     >
       {days.slice(0, 7).map((d, i) => {
         const on = i === picked
@@ -82,18 +82,16 @@ function DayStrip({
             aria-selected={on}
             accessibilityLabel={`${t.weekday(d.weekday)}, ${t.date(d.date)}`}
             onPress={() => onPick(i)}
-            style={({ pressed }) => ({
-              flex: 1,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: 18,
-              backgroundColor: on ? ground.ink : pressed ? ground.line : undefined,
-            })}
+            style={({ pressed }) => [
+              { flex: 1, alignItems: 'center', justifyContent: 'center' },
+              ...keyStyle(on, pressed),
+              { borderRadius: 16 },
+            ]}
           >
-            <Words size={21} color={on ? ground.background : ground.soft}>
+            <Words size={20} color={on ? INK.onGold : INK.soft}>
               {t.weekdayShort(d.weekday)}
             </Words>
-            <Words size={30} serif color={on ? ground.background : ground.ink}>
+            <Words size={30} bold color={on ? INK.onGold : INK.text}>
               {Number(d.date.slice(8))}
             </Words>
           </Pressable>
@@ -128,19 +126,18 @@ export function useDayTitles() {
 /** The picked day by name, with its Hebrew date across from it and what it is underneath. */
 function DayHeading({ day, picked, height }: { day: DaySchedule; picked: number; height: number }) {
   const t = useT()
-  const ground = useGround()
   const titles = useDayTitles()
   return (
     <View style={{ height, paddingHorizontal: SIDE, justifyContent: 'center' }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 20 }}>
-        <Words size={38} serif lines={1}>
+        <Words size={38} bold lines={1}>
           {picked === 0 ? t.s.today : picked === 1 ? t.s.tomorrow : t.dayTitle(day)}
         </Words>
-        <Words size={34} serif lines={1}>
+        <Words size={34} bold lines={1}>
           {day.hebrew.he}
         </Words>
       </View>
-      <Words size={23} color={ground.soft} lines={1}>
+      <Words size={23} color={INK.soft} lines={1}>
         {[`${t.weekday(day.weekday)}, ${t.date(day.date)}`, ...titles(day)].join(', ')}
       </Words>
     </View>
@@ -166,24 +163,107 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
   const states = rowStates(rows, picked === 0 ? minutes : null)
   const heading = 112
   const h = rowHeight(rows.length, height - PAD_TOP - STRIP_H - heading - 24)
+  // Where now is among them: between the last one past and the next.
+  const n = states.indexOf('next')
+  const now =
+    picked > 0
+      ? undefined
+      : n < 0
+        ? rows.length
+        : n === 0
+          ? 0
+          : n -
+            1 +
+            (minutes - rows[n - 1].minutes!) / Math.max(1, rows[n].minutes! - rows[n - 1].minutes!)
+  const y = (i: number) => h * (i + 0.5)
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
       <DayStrip days={days} picked={picked} onPick={setPicked} />
       <DayHeading day={day} picked={picked} height={heading} />
       <Scroller key={day.date} label={words(t.lang).luach}>
-        {rows.map((row, i) => (
-          <TimeRow
-            key={row.key}
-            row={row}
-            size={27}
-            height={h}
-            state={states[i]}
-            last={i === rows.length - 1 || states[i + 1] === 'next'}
+        {/* The dial's ring, unrolled: the day runs down it, gold as far as now. */}
+        <View style={{ position: 'absolute', left: SIDE + 12, top: 0 }}>
+          <View style={{ ...RAIL, top: y(0), height: y(rows.length - 1) - y(0) }} />
+          {now !== undefined && (
+            <View
+              style={[
+                { ...RAIL, top: y(0), height: Math.min(now, rows.length - 1) * h },
+                web({ backgroundImage: 'linear-gradient(180deg, #7a5a34, #f6cf87)' }),
+              ]}
+            />
+          )}
+        </View>
+        {rows.map((row, i) => {
+          const next = states[i] === 'next'
+          const past = states[i] === 'past'
+          return (
+            <View key={row.key} style={{ height: h, flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ width: 26, alignItems: 'center' }}>
+                <View
+                  style={{
+                    width: next ? 20 : 14,
+                    height: next ? 20 : 14,
+                    borderRadius: 10,
+                    borderWidth: next ? 4 : 2,
+                    borderColor: past ? '#b08a4e' : next ? INK.gold : INK.keyEdge,
+                    backgroundColor: past ? '#b08a4e' : INK.base,
+                  }}
+                />
+              </View>
+              <View
+                style={{
+                  flex: 1,
+                  height: h,
+                  marginLeft: 22,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  opacity: past ? 0.5 : 1,
+                  borderBottomWidth: i === rows.length - 1 ? 0 : 1,
+                  borderBottomColor: INK.line,
+                }}
+              >
+                <Words
+                  size={next ? 34 : 29}
+                  bold={next}
+                  color={next ? INK.gold : undefined}
+                  style={{ flex: 1 }}
+                >
+                  {row.name}
+                </Words>
+                <Words size={next ? 46 : 36} bold={next} color={next ? INK.gold : undefined}>
+                  {row.time}
+                </Words>
+              </View>
+            </View>
+          )
+        })}
+        {now !== undefined && now > 0 && now < rows.length && (
+          <View
+            style={[
+              {
+                position: 'absolute',
+                left: SIDE + 1,
+                top: y(Math.min(now, rows.length - 1)) - 12,
+                width: 24,
+                height: 24,
+                borderRadius: 12,
+                backgroundColor: '#fff3cf',
+              },
+              web({ boxShadow: '0 0 22px 8px rgba(255, 200, 110, 0.65)' }),
+            ]}
           />
-        ))}
+        )}
       </Scroller>
     </View>
   )
+}
+
+const RAIL = {
+  position: 'absolute' as const,
+  left: -1,
+  width: 4,
+  borderRadius: 2,
+  backgroundColor: INK.key,
 }
 
 /** A day's minyanim and programs (not its shiurim), with candle lighting and Havdalah at their place. */
@@ -201,23 +281,75 @@ export function useTefilaRows() {
   }
 }
 
+export const ZMANIM_H = 108
+/** The zmanim that go with davening; candle lighting and Havdalah are listed among the minyanim. */
+const DAVENING: ZmanId[] = ['sofZmanShma', 'sofZmanTefila', 'minchaGedola', 'sunset', 'tzeis']
+
+/** The next few of them side by side. */
+export function ZmanimStrip({
+  day,
+  minutes,
+  skip,
+}: {
+  day: DaySchedule
+  minutes: Minutes | null
+  /** Said elsewhere on the same screen. */
+  skip?: ZmanId
+}) {
+  const t = useT()
+  const next = DAVENING.flatMap((id) => {
+    const m = day.zmanim[id]
+    return m === undefined || id === skip || (minutes !== null && m < minutes) ? [] : [{ id, m }]
+  }).slice(0, 4)
+  if (!next.length) return null
+  return (
+    <View
+      style={{
+        height: ZMANIM_H - 8,
+        marginBottom: 8,
+        borderTopWidth: 1.5,
+        borderTopColor: 'rgba(246, 207, 135, 0.4)',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 16,
+      }}
+    >
+      {next.map(({ id, m }) => (
+        <View key={id} style={{ flex: 1, minWidth: 0 }}>
+          <Words size={34} color={INK.gold}>
+            {t.clock(m)}
+          </Words>
+          <Words size={20} color={INK.soft} lines={1}>
+            {t.zman(id).replace(/ \((?:sun(?:rise|set)|GRA)\)| HaKochavim/g, '')}
+          </Words>
+        </View>
+      ))}
+    </View>
+  )
+}
+
 export function TefilaPanel({ days, minutes, height }: PanelProps) {
   const t = useT()
-  const ground = useGround()
   const rowsFor = useTefilaRows()
   const [picked, setPicked] = useState(0)
   const day = days[picked] ?? days[0]
   const rows = rowsFor(day)
   const states = rowStates(rows, picked === 0 ? minutes : null)
   const heading = 112
-  const h = Math.min(92, rowHeight(rows.length, height - PAD_TOP - STRIP_H - heading - 24) + 14)
+  const h = Math.max(
+    58,
+    Math.min(
+      100,
+      (height - PAD_TOP - STRIP_H - heading - ZMANIM_H - 24) / Math.max(rows.length, 1),
+    ),
+  )
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
       <DayStrip days={days} picked={picked} onPick={setPicked} />
       <DayHeading day={day} picked={picked} height={heading} />
       <Scroller key={day.date} label={words(t.lang).tefila}>
         {rows.length === 0 && (
-          <Words size={27} color={ground.soft}>
+          <Words size={27} color={INK.soft}>
             {words(t.lang).noTefilos}
           </Words>
         )}
@@ -225,20 +357,22 @@ export function TefilaPanel({ days, minutes, height }: PanelProps) {
           <TimeRow
             key={row.key}
             row={row}
-            size={33}
+            size={h > 80 ? 40 : 33}
             height={h}
             state={states[i]}
             last={i === rows.length - 1 || states[i + 1] === 'next'}
           />
         ))}
       </Scroller>
+      <View style={{ paddingHorizontal: SIDE }}>
+        <ZmanimStrip day={day} minutes={picked === 0 ? minutes : null} />
+      </View>
     </View>
   )
 }
 
 export function ShiurimPanel({ days, minutes }: PanelProps) {
   const t = useT()
-  const ground = useGround()
   const rowsOf = useRows()
   const week = days.slice(0, 7).flatMap((day, i) => {
     const rows = day.events
@@ -252,17 +386,17 @@ export function ShiurimPanel({ days, minutes }: PanelProps) {
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
       <Scroller label={words(t.lang).shiurim}>
         {week.length === 0 && (
-          <Words size={27} color={ground.soft}>
+          <Words size={27} color={INK.soft}>
             {words(t.lang).noShiurim}
           </Words>
         )}
         {week.map(({ day, rows, i }) => (
           <View key={day.date} style={{ marginBottom: 34 }}>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 14 }}>
-              <Words size={34} serif>
+              <Words size={34} bold>
                 {i === 0 ? t.s.today : i === 1 ? t.s.tomorrow : t.dayTitle(day)}
               </Words>
-              <Words size={22} color={ground.soft}>
+              <Words size={22} color={INK.soft}>
                 {t.dateShort(day.date)}
               </Words>
             </View>
@@ -279,8 +413,38 @@ export function ShiurimPanel({ days, minutes }: PanelProps) {
 /** One thing on the announcements: a heading, or an item under it. The Shabbos pages break between these. */
 export interface NewsBlock {
   key: string
-  heading?: boolean
+  /** A section's name, when this is its heading. */
+  heading?: string
+  /** How much there is to read. */
+  chars: number
   node: React.ReactNode
+}
+
+/** A section's heading: gold, over a rule. */
+export function NewsHeading({ title, aside }: { title: string; aside?: string }) {
+  return (
+    <View style={{ paddingTop: 22, paddingBottom: 16 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'baseline',
+          gap: 16,
+          paddingBottom: 8,
+          borderBottomWidth: 1.5,
+          borderBottomColor: 'rgba(246, 207, 135, 0.4)',
+        }}
+      >
+        <Words size={36} bold color={INK.gold}>
+          {title}
+        </Words>
+        {!!aside && (
+          <Words size={23} color={INK.soft}>
+            {aside}
+          </Words>
+        )}
+      </View>
+    </View>
+  )
 }
 
 function Code({ url, size }: { url: string; size: number }) {
@@ -294,7 +458,6 @@ function Code({ url, size }: { url: string; size: number }) {
 /** `under`: the heading it's listed below; a notice titled the same ("Mazal Tov") doesn't say it twice. */
 function NoticeItem({ notice, under, codes }: { notice: Notice; under: string; codes: boolean }) {
   const t = useT()
-  const ground = useGround()
   const url = notice.links?.[0]?.url ?? notice.link
   const what = notice.links?.[0]?.title
   const title = notice.title ? t.text(notice.title) : ''
@@ -302,9 +465,13 @@ function NoticeItem({ notice, under, codes }: { notice: Notice; under: string; c
   return (
     <View style={{ flexDirection: 'row', gap: 24 }}>
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        {!!title && !said && <Words size={28}>{title}</Words>}
+        {!!title && !said && (
+          <Words size={30} bold>
+            {title}
+          </Words>
+        )}
         {!!t.text(notice.text) && (
-          <Words size={said ? 26 : 23} color={said ? ground.ink : ground.soft}>
+          <Words size={said ? 29 : 26} color={said ? INK.text : INK.soft}>
             {t.text(notice.text)}
           </Words>
         )}
@@ -313,7 +480,7 @@ function NoticeItem({ notice, under, codes }: { notice: Notice; under: string; c
         <View style={{ width: 132, alignItems: 'center', gap: 4 }}>
           <Code url={url} size={132} />
           {!!what && (
-            <Words size={18} color={ground.soft} style={{ textAlign: 'center' }}>
+            <Words size={18} color={INK.soft} style={{ textAlign: 'center' }}>
               {t.text(what)}
             </Words>
           )}
@@ -323,13 +490,13 @@ function NoticeItem({ notice, under, codes }: { notice: Notice; under: string; c
   )
 }
 
-/** A sponsor's name over what it's for, or the sponsorship as it was written. */
-export function useSponsorLines() {
-  const t = useT()
-  return (n: Notice) =>
-    hasSponsor(n)
-      ? { name: t.text(n.sponsoredBy!), why: n.inHonorOf ? t.text(n.inHonorOf) : t.text(n.text) }
-      : { name: t.text(n.text), why: undefined }
+/** Who sponsored and their dedication. One with no "Sponsored by" has only the line it was `written` as. */
+export function sponsorLines(
+  t: ReturnType<typeof useT>,
+  n: Notice,
+): { name: string; why?: string; written?: string } {
+  if (!n.sponsoredBy) return { name: '', written: t.text(n.text) }
+  return { name: t.text(n.sponsoredBy), why: n.inHonorOf ? t.text(n.inHonorOf) : undefined }
 }
 
 export type ShowBlock = (
@@ -344,14 +511,36 @@ export function useNews(
   codes: boolean,
 ): NewsBlock[] {
   const t = useT()
-  const ground = useGround()
-  const sponsorLines = useSponsorLines()
+  const w = words(t.lang)
   const { settings } = schedule
   const [today] = days
   const notices = show('notices') ? today.notices : []
-  const sponsors = notices.filter((n) => n.kind === 'sponsor')
-  const groups = sponsorGroups(t, sponsors, days)
-  const loose = sponsors.filter((n) => !hasSponsor(n))
+  // The coming days' too: who is giving this Shabbos's kiddush is news all week. On a holy day, only as far as it lasts.
+  const ahead = holy(today)
+    ? days.slice(
+        0,
+        Math.max(
+          1,
+          days.findIndex((d) => !holy(d)),
+        ),
+      )
+    : days.slice(0, 7)
+  const given = new Map<string, { day: DaySchedule; name: string; at: number; list: Notice[] }>()
+  if (show('notices'))
+    for (const [i, day] of ahead.entries())
+      for (const n of day.notices) {
+        if (n.kind !== 'sponsor' || !n.eventId) continue
+        const at = day.events.findIndex((e) => e.eventId === n.eventId)
+        const event =
+          at >= 0 ? day.events[at].name : schedule.events.find((e) => e.id === n.eventId)?.name
+        if (!event) continue
+        const g = given.get(n.eventId) ?? { day, name: t.text(event), at: i * 100 + at, list: [] }
+        if (!g.list.some((x) => x.id === n.id)) g.list.push(n)
+        given.set(n.eventId, g)
+      }
+  const events = [...given.values()].sort((a, b) => a.at - b.at)
+  const said = new Set(events.flatMap((g) => g.list.map((n) => n.id)))
+  const loose = notices.filter((n) => n.kind === 'sponsor' && !said.has(n.id))
   const of = (kind: Notice['kind']) => notices.filter((n) => n.kind === kind)
   const plain = notices.filter((n) => n.kind === 'announcement' || n.kind === 'reminder')
   const filed = (settings.noticeCategories ?? [])
@@ -392,28 +581,30 @@ export function useNews(
       : []),
   ].filter((l) => l.items.length)
   const cholim = show('cholim') ? (schedule.cholim ?? []) : []
-  const section = (title: string, items: NewsBlock[]): NewsBlock[] =>
+  const section = (title: string, items: NewsBlock[], aside?: string): NewsBlock[] =>
     items.length
       ? [
           {
             key: `heading:${title}`,
-            heading: true,
-            node: (
-              <Words size={34} serif style={{ paddingTop: 22, paddingBottom: 12 }}>
-                {title}
-              </Words>
-            ),
+            heading: title,
+            chars: 0,
+            node: <NewsHeading title={title} aside={aside} />,
           },
           ...items,
         ]
       : []
   const entry = (key: string, name: string, under?: string): NewsBlock => ({
     key,
+    chars: name.length + (under?.length ?? 0),
     node: (
-      <View style={{ paddingBottom: 18 }}>
-        <Words size={26}>{name}</Words>
+      <View style={{ paddingBottom: 20 }}>
+        {!!name && (
+          <Words size={32} bold>
+            {name}
+          </Words>
+        )}
         {!!under && (
-          <Words size={22} color={ground.soft}>
+          <Words size={26} color={INK.soft}>
             {under}
           </Words>
         )}
@@ -425,25 +616,40 @@ export function useNews(
       title,
       list.map((n) => ({
         key: n.id,
+        chars: t.text(n.text).length + (n.title ? t.text(n.title).length : 0),
         node: (
-          <View style={{ paddingBottom: 20 }}>
+          <View style={{ paddingBottom: 24 }}>
             <NoticeItem notice={n} under={title} codes={codes} />
           </View>
         ),
       })),
     )
-  const sponsorList = (title: string, list: Notice[]) =>
+  const sponsorList = (title: string, list: Notice[], aside?: string) =>
     section(
       title,
       list.map((n) => {
-        const { name, why } = sponsorLines(n)
-        return entry(n.id, name, why)
+        const { name, why, written } = sponsorLines(t, n)
+        return written === undefined ? entry(n.id, name, why) : entry(n.id, '', written)
       }),
+      aside,
     )
   const pairs = cholim.filter((_, i) => i % 2 === 0).map((c, i) => [c, cholim[i * 2 + 1]] as const)
   return [
-    ...groups.flatMap((g) => sponsorList(g.title, g.sponsors)),
-    ...sponsorList(t.s.sponsorships, loose),
+    ...events.flatMap((g) =>
+      sponsorList(
+        w.sponsorOf(g.name, g.list.length > 1),
+        g.list,
+        g.day.date === today.date ? undefined : t.dayTitle(g.day),
+      ),
+    ),
+    ...sponsorList(
+      w.announcementSponsors,
+      loose.filter((n) => n.sponsors === 'notices'),
+    ),
+    ...sponsorList(
+      t.s.sponsorships,
+      loose.filter((n) => n.sponsors !== 'notices'),
+    ),
     ...items(t.noticeKind('simcha'), of('simcha')),
     ...items(t.noticeKind('condolence'), of('condolence')),
     ...items(t.s.announcements, unfiled),
@@ -459,6 +665,7 @@ export function useNews(
       t.s.refuahShleimah,
       pairs.map(([a, b]) => ({
         key: a.id,
+        chars: 30,
         node: (
           <View style={{ flexDirection: 'row', gap: 16, paddingBottom: 10 }}>
             <Words size={24} style={{ flex: 1 }}>
@@ -481,20 +688,80 @@ export function NewsPanel({
   show,
 }: PanelProps & { links: NoticeLink[]; show: ShowBlock }) {
   const t = useT()
-  const ground = useGround()
   const blocks = useNews(schedule, days, show, true)
+  const scroller = useRef<ScrollView>(null)
+  const tops = useRef<Record<string, number>>({})
+  const [at, setAt] = useState<string>()
+  const headings = blocks.filter((b) => b.heading)
+  const here = at ?? headings[0]?.key
+  // The row of keys follows along, so the gold one is always in sight.
+  const keys = useRef<ScrollView>(null)
+  const lefts = useRef<Record<string, number>>({})
+  useEffect(() => {
+    if (at)
+      keys.current?.scrollTo({ x: Math.max(0, (lefts.current[at] ?? 0) - 120), animated: true })
+  }, [at])
   return (
-    <View style={{ flex: 1, paddingTop: PAD_TOP - 22 }}>
-      <Scroller label={words(t.lang).news}>
+    <View style={{ flex: 1, paddingTop: PAD_TOP }}>
+      {headings.length > 1 && (
+        <View style={{ height: 84 }}>
+          <ScrollView
+            ref={keys}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 12, paddingHorizontal: SIDE - 16, paddingBottom: 16 }}
+          >
+            {headings.map((b) => (
+              <Pressable
+                key={b.key}
+                accessibilityRole="button"
+                accessibilityLabel={b.heading}
+                onLayout={(e) => (lefts.current[b.key] = e.nativeEvent.layout.x)}
+                onPress={() => {
+                  setAt(b.key)
+                  scroller.current?.scrollTo({ y: tops.current[b.key] ?? 0, animated: true })
+                }}
+                style={({ pressed }) => [
+                  { height: 62, justifyContent: 'center', paddingHorizontal: 22 },
+                  ...keyStyle(b.key === here, pressed),
+                  { borderRadius: 16 },
+                ]}
+              >
+                <Words size={23} bold color={b.key === here ? INK.onGold : INK.text}>
+                  {b.heading}
+                </Words>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      <ScrollView
+        ref={scroller}
+        accessibilityLabel={words(t.lang).news}
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        scrollEventThrottle={100}
+        onScroll={(e) => {
+          const y = e.nativeEvent.contentOffset.y + 40
+          const top = headings.filter((b) => (tops.current[b.key] ?? Infinity) <= y).pop()
+          if (top && top.key !== here) setAt(top.key)
+        }}
+        contentContainerStyle={{ paddingHorizontal: SIDE, paddingBottom: 60 }}
+      >
         {blocks.length === 0 && (
-          <Words size={27} color={ground.soft} style={{ paddingTop: 22 }}>
+          <Words size={30} color={INK.soft} style={{ paddingTop: 22 }}>
             {words(t.lang).noNews}
           </Words>
         )}
         {blocks.map((b) => (
-          <React.Fragment key={b.key}>{b.node}</React.Fragment>
+          <View
+            key={b.key}
+            onLayout={b.heading ? (e) => (tops.current[b.key] = e.nativeEvent.layout.y) : undefined}
+          >
+            {b.node}
+          </View>
         ))}
-      </Scroller>
+      </ScrollView>
       {links.length > 0 && (
         <View
           style={{
@@ -502,9 +769,9 @@ export function NewsPanel({
             gap: 28,
             paddingHorizontal: SIDE,
             paddingVertical: 22,
-            backgroundColor: ground.raised,
-            borderTopWidth: 1,
-            borderTopColor: ground.line,
+            backgroundColor: 'rgba(255, 255, 255, 0.05)',
+            borderTopWidth: 1.5,
+            borderTopColor: 'rgba(246, 207, 135, 0.4)',
           }}
         >
           {links.slice(0, 3).map((l) => (
@@ -521,7 +788,7 @@ export function NewsPanel({
               <Code url={l.url} size={150} />
               <Words
                 size={links.length > 1 ? 25 : 34}
-                serif
+                bold
                 lines={3}
                 style={links.length > 2 ? { textAlign: 'center' } : { flex: 1 }}
               >

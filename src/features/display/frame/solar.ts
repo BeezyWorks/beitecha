@@ -13,7 +13,6 @@ type Rgb = [number, number, number]
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb
 const css = (c: Rgb) => `rgb(${c.map(Math.round).join(', ')})`
 
-/** The upper two carry white writing, so they stay deep enough for it at every hour. */
 const NIGHT = ['#0b1730', '#172a4f', '#33497a']
 const DAWN = ['#1b2c58', '#54598f', '#d98f7c']
 const SUNRISE = ['#2f5f97', '#6d7fae', '#f6bd84']
@@ -61,30 +60,30 @@ export function skyAt(z: ZmanTimes, minutes: Minutes): SkyColors {
   return { top, mid, low }
 }
 
-/** How much the stars show: none by day, all of them from tzeis to alos. */
-export function starlight(z: ZmanTimes, minutes: Minutes): number {
-  const { rise, set } = sunTimes(z)
-  const alos = z.alos ?? rise - 80
-  const tzeis = z.tzeis ?? set + 45
-  if (minutes < rise) return Math.max(0, Math.min(1, (rise - minutes) / (rise - alos)))
-  return Math.max(0, Math.min(1, (minutes - set) / (tzeis - set)))
-}
+/** Where a time is on the dial: midnight at the bottom, noon at the top, clockwise. */
+export const angleAt = (minutes: Minutes) => (minutes / DAY) * 2 * Math.PI + Math.PI / 2
 
-/** The sun by day or the moon by night, and how far it is along its way: 0 at the left horizon, 1 at the right. */
-export function bodyAt(z: ZmanTimes, minutes: Minutes): { sun: boolean; along: number } {
-  const { rise, set } = sunTimes(z)
-  if (minutes >= rise && minutes <= set)
-    return { sun: true, along: (minutes - rise) / (set - rise) }
-  const night = DAY - set + rise
-  const since = minutes > set ? minutes - set : minutes + DAY - set
-  return { sun: false, along: Math.min(1, since / night) }
-}
-
-/** A point `along` the arc whose ends are on the horizon. */
-export const onArc = (along: number, cx: number, horizon: number, rx: number, ry: number) => ({
-  x: cx - rx * Math.cos(Math.PI * along),
-  y: horizon - ry * Math.sin(Math.PI * along),
+export const onDial = (minutes: Minutes, cx: number, cy: number, r: number) => ({
+  x: cx + r * Math.cos(angleAt(minutes)),
+  y: cy + r * Math.sin(angleAt(minutes)),
 })
+
+/** The stretch of the dial from one time to a later one, as an SVG path. */
+export function dialArc(from: Minutes, to: Minutes, cx: number, cy: number, r: number): string {
+  const a = onDial(from, cx, cy, r)
+  const b = onDial(to, cx, cy, r)
+  const large = (to - from + DAY) % DAY > DAY / 2 ? 1 : 0
+  const n = (v: number) => v.toFixed(2)
+  return `M${n(a.x)} ${n(a.y)}A${r} ${r} 0 ${large} 1 ${n(b.x)} ${n(b.y)}`
+}
+
+/** A blend of two colors, `t` of the way to the second; either `#rrggbb` or `rgb(r, g, b)`. */
+export function mix(a: string, b: string, t: number): string {
+  const read = (c: string) =>
+    (c.startsWith('#') ? rgb(c) : (c.match(/\d+/g) ?? []).slice(0, 3).map(Number)) as Rgb
+  const [x, y] = [read(a), read(b)]
+  return css(x.map((v, i) => v + (y[i] - v) * t) as Rgb)
+}
 
 /**
  * The lit part of the moon on a Hebrew day (new at the molad, full on the 15th), as seen from the north: it grows

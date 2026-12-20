@@ -1,34 +1,34 @@
-import type { DateString, DaySchedule, Minutes, Schedule, ZmanId } from '@beitecha/engine'
+import type { DateString, DaySchedule, Minutes, Schedule } from '@beitecha/engine'
 import React, { useEffect, useState } from 'react'
 import { View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
 import { shabbosGroups } from '@/features/luach/shabbosGroups'
-import { paginate } from '../paging'
 import { holy } from '../setup'
 import { holyDay } from './lock'
-import { eased, SIDE } from './look'
-import { useNews, type ShowBlock } from './panels'
-import { isPast, rowStates, TimeRow, useGround, useRows, Words, type Row } from './parts'
-import { pageAt } from './turns'
+import { eased, INK, SIDE, web } from './look'
+import { NewsHeading, useNews, ZMANIM_H, ZmanimStrip, type ShowBlock } from './panels'
+import { rowStates, TimeRow, useRows, Words, type Row } from './parts'
+import { newsPages, pageAt } from './turns'
 import { words } from './words'
 
-/** What began this many minutes ago leaves the list. */
-const OVER = 90
 const PAD = 20
 const DOTS_H = 44
-const ZMANIM_H = 104
 /** Rows smaller than this can't be read across a room: the schedule takes a second page instead. */
-const MIN_ROW = 46
+const MIN_ROW = 40
 const MAX_ROW = 74
 /** A heading takes a little more than a row. */
 const HEADING = 1.15
 const SCHEDULE_MS = 16_000
-const NEWS_MS = 14_000
+/** A page of announcements stays long enough to read slowly. */
+const NEWS_MS = 11_000
+const CHAR_MS = 38
+/** Kept free for a section's heading, said again when it runs on to another page. */
+const CONTINUED_H = 100
+/** One item taller than the page rolls up after this long, at this pace. */
+const ROLL_AFTER_MS = 9000
+const ROLL_MS_PER_PX = 45
 const FADE_MS = 450
-
-/** The zmanim worth a place under the schedule; candle lighting and Havdalah are in it. */
-const ZMANIM: ZmanId[] = ['sofZmanShmaMga', 'sofZmanShma', 'chatzos', 'minchaGedola', 'sunset']
 
 interface Group {
   key: string
@@ -56,18 +56,16 @@ export function HolyPages({
   show: ShowBlock
 }) {
   const t = useT()
-  const ground = useGround()
   const now = days[1].date
   const groups = useGroups(days, minutes)
   const blocks = useNews(schedule, days.slice(1), show, false)
   const [heights, setHeights] = useState<Record<string, number>>({})
   const measured = blocks.every((b) => heights[b.key] !== undefined)
   const news = measured
-    ? paginate(
-        blocks.map((b) => heights[b.key]),
+    ? newsPages(
+        blocks.map((b) => ({ height: heights[b.key], heading: !!b.heading })),
         height - PAD - DOTS_H,
-        0,
-        blocks.map((b) => !!b.heading),
+        CONTINUED_H,
       )
     : []
 
@@ -82,24 +80,49 @@ export function HolyPages({
   const [shown, setShown] = useState(true)
   const turn = pageAt(step, schedulePages.length, news.length)
   const turning = schedulePages.length + news.length > 1
+  const onPage = turn.news ? (news[turn.page] ?? []) : []
+  const first = onPage.length ? blocks[onPage[0]] : undefined
+  // The section a page carries on from the one before.
+  const from =
+    first &&
+    !first.heading &&
+    blocks
+      .slice(0, onPage[0])
+      .reverse()
+      .find((b) => b.heading)
+  const tall =
+    onPage.reduce((sum, i) => sum + heights[blocks[i].key], from ? CONTINUED_H : 0) -
+    (height - PAD - DOTS_H)
+  const roll = Math.max(0, Math.ceil(tall))
+  const rollMs = roll * ROLL_MS_PER_PX
+  const stay = turn.news
+    ? Math.max(
+        NEWS_MS + onPage.reduce((sum, i) => sum + blocks[i].chars, 0) * CHAR_MS,
+        roll ? ROLL_AFTER_MS * 2 + rollMs : 0,
+      )
+    : SCHEDULE_MS
+  const [rolled, setRolled] = useState(false)
+  useEffect(() => {
+    setRolled(false)
+    if (!roll) return
+    const timer = setTimeout(() => setRolled(true), ROLL_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [step, roll])
   useEffect(() => {
     if (!turning) return
     let swap: ReturnType<typeof setTimeout>
-    const timer = setTimeout(
-      () => {
-        setShown(false)
-        swap = setTimeout(() => {
-          setStep((n) => n + 1)
-          setShown(true)
-        }, FADE_MS)
-      },
-      turn.news ? NEWS_MS : SCHEDULE_MS,
-    )
+    const timer = setTimeout(() => {
+      setShown(false)
+      swap = setTimeout(() => {
+        setStep((n) => n + 1)
+        setShown(true)
+      }, FADE_MS)
+    }, stay)
     return () => {
       clearTimeout(timer)
       clearTimeout(swap)
     }
-  }, [step, turning, turn.news])
+  }, [step, turning, stay])
 
   const states = new Map(
     [...new Set(groups.map((g) => g.date))].flatMap((date) => {
@@ -136,21 +159,31 @@ export function HolyPages({
       <View
         style={[
           { flex: 1, paddingTop: PAD, paddingHorizontal: SIDE, opacity: shown ? 1 : 0 },
-          { backgroundColor: ground.background },
           eased('opacity', FADE_MS - 50),
         ]}
       >
         {turn.news ? (
-          (news[turn.page] ?? []).map((i) => (
-            <React.Fragment key={blocks[i].key}>{blocks[i].node}</React.Fragment>
-          ))
+          <View style={{ height: height - PAD - DOTS_H, overflow: 'hidden' }}>
+            <View
+              key={step}
+              style={[
+                { transform: [{ translateY: rolled ? -roll : 0 }] },
+                web({ transition: rolled ? `transform ${rollMs}ms linear` : 'none' }),
+              ]}
+            >
+              {from && <NewsHeading title={words(t.lang).continued(from.heading!)} />}
+              {onPage.map((i) => (
+                <React.Fragment key={blocks[i].key}>{blocks[i].node}</React.Fragment>
+              ))}
+            </View>
+          </View>
         ) : (
           <>
             <View style={{ height: room }}>
               {page.map((g) => (
                 <View key={g.key}>
                   <View style={{ height: unit * HEADING, justifyContent: 'flex-end' }}>
-                    <Words size={Math.min(36, unit * 0.68)} serif color={ground.soft} lines={1}>
+                    <Words size={Math.min(36, unit * 0.68)} bold color={INK.gold} lines={1}>
                       {g.title}
                     </Words>
                   </View>
@@ -168,7 +201,9 @@ export function HolyPages({
                 </View>
               ))}
             </View>
-            {day && <ZmanimStrip day={day} minutes={day.date === now ? minutes : null} />}
+            {day && (
+              <ZmanimStrip skip="tzeis" day={day} minutes={day.date === now ? minutes : null} />
+            )}
           </>
         )}
       </View>
@@ -193,36 +228,12 @@ export function HolyPages({
                 width: i === at ? 26 : 8,
                 height: 8,
                 borderRadius: 4,
-                backgroundColor: i === at ? ground.ink : ground.line,
+                backgroundColor: i === at ? INK.gold : INK.line,
               }}
             />
           ))}
         </View>
       )}
-    </View>
-  )
-}
-
-/** The next few zmanim side by side. */
-function ZmanimStrip({ day, minutes }: { day: DaySchedule; minutes: Minutes | null }) {
-  const t = useT()
-  const ground = useGround()
-  const next = ZMANIM.flatMap((id) => {
-    const m = day.zmanim[id]
-    return m === undefined || (minutes !== null && m < minutes) ? [] : [{ id, m }]
-  }).slice(0, 4)
-  return (
-    <View style={{ height: ZMANIM_H, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-      {next.map(({ id, m }) => (
-        <View key={id} style={{ flex: 1, minWidth: 0 }}>
-          <Words size={30} serif>
-            {t.clock(m)}
-          </Words>
-          <Words size={18} color={ground.soft} lines={1}>
-            {t.zman(id).replace(/^Latest | \(sun(rise|set)\)/g, '')}
-          </Words>
-        </View>
-      ))}
     </View>
   )
 }
@@ -255,12 +266,9 @@ function useGroups(days: DaySchedule[], minutes: Minutes): Group[] {
         key: g.key,
         date: g.day.date,
         title: title[g.key],
-        rows: g.rows
-          .map((r) =>
-            r.type === 'event' ? rowsOf.event(r.event) : rowsOf.zman(r.zman.id, r.zman.minutes),
-          )
-          // Long over: what's still to come grows into its place.
-          .filter((r) => g.day.date !== now || !isPast(r, minutes, OVER)),
+        rows: g.rows.map((r) =>
+          r.type === 'event' ? rowsOf.event(r.event) : rowsOf.zman(r.zman.id, r.zman.minutes),
+        ),
       }))
       .filter((g) => g.rows.length > 0)
   )

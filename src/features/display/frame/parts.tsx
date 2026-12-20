@@ -1,41 +1,36 @@
 import type { Localized, Minutes, Occurrence, ZmanKey } from '@beitecha/engine'
-import React, { createContext, useContext } from 'react'
+import React from 'react'
 import { Text, View, type TextStyle } from 'react-native'
 
 import { useT } from '@/features/luach/language'
-import { GROUND, SANS, SERIF_BOLD, type Ground } from './look'
+import { FACE, FACE_BOLD, INK, web } from './look'
 import { words } from './words'
-
-export const GroundContext = createContext<Ground>(GROUND.day)
-export const useGround = () => useContext(GroundContext)
 
 export function Words({
   size,
   color,
-  serif,
+  bold,
   lines,
   style,
   children,
 }: {
   size: number
   color?: string
-  serif?: boolean
+  bold?: boolean
   lines?: number
   style?: TextStyle
   children: React.ReactNode
 }) {
-  const ground = useGround()
   return (
     <Text
       numberOfLines={lines}
       style={[
         {
-          fontFamily: serif ? SERIF_BOLD : SANS,
+          fontFamily: bold ? FACE_BOLD : FACE,
           fontSize: size,
           lineHeight: Math.round(size * 1.28),
-          color: color ?? ground.ink,
-          // Only the serif writes the times; the sans's tabular parentheses are as wide as its digits.
-          ...(serif && { fontVariant: ['tabular-nums'] }),
+          color: color ?? INK.text,
+          fontVariant: ['lining-nums', 'tabular-nums'],
         },
         style,
       ]}
@@ -49,6 +44,8 @@ export function Words({
 export interface Row {
   key: string
   name: string
+  /** Said softly after the name: "tomorrow". */
+  aside?: string
   /** The line under the name: who gives it, where, what's different. */
   detail?: string
   minutes: Minutes | null
@@ -119,47 +116,57 @@ export function TimeRow({
   row: Row
   size?: number
   height: number
-  /** `next` glows; `past` steps back. */
+  /** `next` is gold; `past` steps back. */
   state?: 'past' | 'next' | 'ahead'
   last?: boolean
   /** Exactly `height`, for a list that has to fit. */
   fixed?: boolean
 }) {
-  const ground = useGround()
   const next = state === 'next'
-  const ink = next ? ground.onGlow : row.zman || row.cancelled ? ground.soft : ground.ink
+  const ink = next ? INK.gold : row.cancelled ? INK.faint : INK.text
   return (
     <View
-      style={{
-        ...(fixed ? { height } : { minHeight: height, paddingVertical: 4 }),
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 20,
-        marginHorizontal: -18,
-        paddingHorizontal: 18,
-        borderRadius: next ? 18 : 0,
-        backgroundColor: next ? ground.glow : undefined,
-        opacity: state === 'past' ? 0.45 : 1,
-        borderBottomWidth: last || next ? 0 : 1,
-        borderBottomColor: ground.line,
-      }}
+      style={[
+        {
+          ...(fixed ? { height } : { minHeight: height, paddingVertical: 4 }),
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 20,
+          marginHorizontal: -20,
+          paddingHorizontal: 20,
+          opacity: state === 'past' ? 0.42 : 1,
+          borderBottomWidth: last || next ? 0 : 1,
+          borderBottomColor: INK.line,
+        },
+        next && { borderRadius: 16 },
+        next &&
+          web({
+            backgroundImage:
+              'linear-gradient(90deg, rgba(246, 207, 135, 0.2), rgba(246, 207, 135, 0.05))',
+            boxShadow: 'inset 0 0 0 1.5px rgba(246, 207, 135, 0.45)',
+          }),
+      ]}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
         <Words
           size={size}
           color={ink}
+          bold={next}
           lines={1}
           style={row.cancelled ? { textDecorationLine: 'line-through' } : undefined}
         >
           {row.name}
+          {!!row.aside && (
+            <Text style={{ color: INK.faint, fontSize: size * 0.82 }}>{`  ${row.aside}`}</Text>
+          )}
         </Words>
         {!!row.detail && (
-          <Words size={Math.max(18, size * 0.66)} color={next ? ink : ground.soft} lines={1}>
+          <Words size={Math.max(19, size * 0.68)} color={next ? INK.gold : INK.soft} lines={1}>
             {row.detail}
           </Words>
         )}
       </View>
-      <Words size={row.time.length > 8 ? size * 0.8 : size * 1.16} color={ink} serif lines={1}>
+      <Words size={row.time.length > 8 ? size * 0.8 : size * 1.2} color={ink} bold={next} lines={1}>
         {row.time}
       </Words>
     </View>

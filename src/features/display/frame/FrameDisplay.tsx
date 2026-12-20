@@ -12,7 +12,7 @@ import { driftFor, isAsleep } from '../setup'
 import { useDisplayUpkeep } from '../useDisplayUpkeep'
 import { Frame } from './Frame'
 import { isLocked } from './lock'
-import { GROUND, WIDTH } from './look'
+import { INK, WIDTH } from './look'
 import { Words } from './parts'
 import { useTrueClock } from './useTrueClock'
 import { words } from './words'
@@ -59,7 +59,7 @@ export function FrameDisplay({
   return (
     <ThemeRoot brandColor={feed.profile.brandColor} mode="light">
       <LanguageProvider language={t.lang} timeFormat={t.customTimeFormat} names={t.names}>
-        <View style={{ flex: 1, backgroundColor: GROUND.night.background }}>
+        <View style={{ flex: 1, backgroundColor: INK.deep }}>
           {known ? (
             !asleep && (
               <ScaleToFit
@@ -101,10 +101,10 @@ function NoClock({ language }: { language: 'en' | 'he' }) {
   const w = words(language)
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 48, gap: 12 }}>
-      <Words size={44} serif color={GROUND.night.ink} style={{ textAlign: 'center' }}>
+      <Words size={44} bold style={{ textAlign: 'center' }}>
         {w.noClock}
       </Words>
-      <Words size={26} color={GROUND.night.soft} style={{ textAlign: 'center' }}>
+      <Words size={26} color={INK.soft} style={{ textAlign: 'center' }}>
         {w.noClockWhy}
       </Words>
     </View>

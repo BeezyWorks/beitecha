@@ -1,10 +1,13 @@
 import { Calendar, starterSchedule, type DateString } from '@beitecha/engine'
 
+import { headlines } from '../frame/headlines'
 import { holyDay, isLocked, LOCK_MARGIN } from '../frame/lock'
-import { bodyAt, moonPath, skyAt, starlight } from '../frame/solar'
+import { dialArc, moonPath, onDial, skyAt } from '../frame/solar'
 import { isPast, rowStates, type Row } from '../frame/parts'
-import { pageAt } from '../frame/turns'
+import { sponsorLines } from '../frame/panels'
+import { newsPages, pageAt } from '../frame/turns'
 import { pretendTime } from '../frame/pretend'
+import { makeT } from '@/features/luach/language'
 
 const location = {
   latitude: 38.6655,
@@ -70,17 +73,15 @@ describe('holyDay', () => {
 
 describe('the sky', () => {
   const z = { alos: 350, sunrise: 435, chatzos: 715, sunset: 1004, tzeis: 1050 }
-  it('has the sun on the horizon at sunrise and at shkia, and the moon between', () => {
-    expect(bodyAt(z, 435)).toEqual({ sun: true, along: 0 })
-    expect(bodyAt(z, 1004)).toEqual({ sun: true, along: 1 })
-    expect(bodyAt(z, 1005).sun).toBe(false)
-    expect(bodyAt(z, 434).along).toBeGreaterThan(0.99)
-  })
-  it('has stars only at night, and the same sky either side of midnight', () => {
-    expect(starlight(z, 720)).toBe(0)
-    expect(starlight(z, 1100)).toBe(1)
-    expect(starlight(z, 100)).toBe(1)
+  it('has the same sky either side of midnight', () => {
     expect(skyAt(z, 1439)).toEqual(skyAt(z, 0))
+  })
+  it('has noon at the top of the dial, midnight at the bottom and the morning on the left', () => {
+    expect(onDial(h(12), 0, 0, 10).y).toBeCloseTo(-10)
+    expect(onDial(0, 0, 0, 10).y).toBeCloseTo(10)
+    expect(onDial(h(6), 0, 0, 10).x).toBeCloseTo(-10)
+    expect(dialArc(h(5), h(20), 0, 0, 10)).toContain('A10 10 0 1 1')
+    expect(dialArc(h(8), h(17), 0, 0, 10)).toContain('A10 10 0 0 1')
   })
   it('lights the right of the moon early in the month and the left late', () => {
     expect(moonPath(5, 10)).toContain('0 0 1 0 10')
@@ -118,4 +119,78 @@ it('comes back to the schedule after every page of announcements', () => {
   expect(said(1, 2, 5)).toBe('s0 n0 s0 n1 s0')
   expect(said(2, 2, 7)).toBe('s0 s1 n0 s0 s1 n1 s0')
   expect(said(1, 0, 2)).toBe('s0 s0')
+})
+
+it('takes a sponsor and the dedication from their own fields, and leaves an unnamed one as written', () => {
+  const t = makeT('en', undefined, undefined) as never
+  const n = { id: 'a', kind: 'sponsor' as const, from: '2026-12-26' }
+  expect(
+    sponsorLines(t, {
+      ...n,
+      sponsoredBy: { en: 'The Cohen family' },
+      inHonorOf: { en: 'To celebrate a bas mitzvah' },
+      text: { en: 'To celebrate a bas mitzvah' },
+    }),
+  ).toEqual({ name: 'The Cohen family', why: 'To celebrate a bas mitzvah' })
+  expect(
+    sponsorLines(t, { ...n, text: { en: 'Sponsored by the Cohens in honor of Dov' } }),
+  ).toEqual({
+    name: '',
+    written: 'Sponsored by the Cohens in honor of Dov',
+  })
+})
+
+it('keeps a heading with its items and leaves room to repeat it on the next page', () => {
+  const h1 = { height: 20, heading: true }
+  const item = (height: number) => ({ height, heading: false })
+  expect(newsPages([h1, item(50), h1, item(50)], 100, 20)).toEqual([
+    [0, 1],
+    [2, 3],
+  ])
+  expect(newsPages([h1, item(70), item(70), item(20)], 100, 20)).toEqual([[0, 1], [2], [3]])
+  // Taller than a page: it stays with its heading, and rolls.
+  expect(newsPages([h1, item(300), h1, item(10)], 100, 20)).toEqual([
+    [0, 1],
+    [2, 3],
+  ])
+  expect(newsPages([], 100, 20)).toEqual([])
+})
+
+describe('headlines', () => {
+  const event = (kind: string, minutes: number | null, more = {}) => ({
+    eventId: `${kind}${minutes}`,
+    name: { en: kind },
+    kind,
+    minutes,
+    cancelled: false,
+    source: 'rule',
+    ...more,
+  })
+  const with_ = (date: DateString, events: object[]) => {
+    const [, day, after] = from(date)
+    return headlines({ ...day, events: events as never }, after)
+  }
+  it('are the shiur before Mincha, Mincha and Havdalah', () => {
+    const shabbos = from('2026-12-26')[1]
+    const list = with_('2026-12-26', [
+      event('shiur', h(8, 15)),
+      event('shiur', h(15, 20)),
+      event('tefila', h(16, 20), { tefila: 'mincha' }),
+      event('tefila', h(13), { tefila: 'mincha' }),
+    ])
+    expect(list.map((x) => [x.key, x.minutes])).toEqual([
+      ['shiur', h(15, 20)],
+      ['mincha', h(16, 20)],
+      ['tzeis', shabbos.zmanim.havdalah],
+    ])
+  })
+  it('leave out what is cancelled or far from Mincha, and end a first day at tzeis', () => {
+    const list = with_('2027-04-22', [
+      event('shiur', h(9)),
+      event('shiur', h(18), { cancelled: true }),
+      event('tefila', h(19), { tefila: 'mincha' }),
+    ])
+    expect(list.map((x) => x.key)).toEqual(['mincha', 'tzeis'])
+    expect(list[1].minutes).toBe(from('2027-04-22')[1].zmanim.tzeis)
+  })
 })

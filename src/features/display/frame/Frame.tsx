@@ -7,36 +7,41 @@ import {
   type Notice,
   type Schedule,
 } from '@beitecha/engine'
-import { BookOpen, Clock, Megaphone, Sunrise } from 'lucide-react-native'
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { BookOpen, Clock, Megaphone, Sunrise, X } from 'lucide-react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { Pressable, Text, View, type TextStyle } from 'react-native'
 
 import { useT } from '@/features/luach/language'
 import { blockOn, holy } from '../setup'
+import { Dial, DialPlace, type DialSize } from './Dial'
 import { HolyPages } from './HolyPages'
-import { isLocked } from './lock'
-import { eased, GROUND, SIDE, TABS_H, web, WIDTH, type Ground } from './look'
+import { headlines } from './headlines'
+import { holyDay, isLocked } from './lock'
+import {
+  DIAL,
+  eased,
+  HEADER_H,
+  HOLY_H,
+  FACE_BOLD,
+  INK,
+  keyStyle,
+  PINNED_H,
+  SIDE,
+  TABS_H,
+  web,
+  WIDTH,
+} from './look'
 import {
   LuachPanel,
   NewsPanel,
   ShiurimPanel,
+  sponsorLines,
   TefilaPanel,
   useDayTitles,
-  useSponsorLines,
   useTefilaRows,
 } from './panels'
-import {
-  byTime,
-  GroundContext,
-  isPast,
-  rowStates,
-  TimeRow,
-  useGround,
-  useRows,
-  Words,
-} from './parts'
-import { Sky } from './Sky'
-import { sunTimes } from './solar'
+import { byTime, isPast, TimeRow, useRows, Words } from './parts'
+import { mix, skyAt, sunTimes } from './solar'
 import { words } from './words'
 
 const TABS = [
@@ -50,11 +55,6 @@ export type Tab = (typeof TABS)[number]['key']
 /** An open tab closes after this long untouched, so the next person finds the clock and the next minyan. */
 const IDLE_MS = 60_000
 const TURN_MS = 12_000
-/** Where the ground starts with a tab open. */
-const OPEN_SKY = 236
-/** The top of the sun's path, under the date. */
-const APEX = 392
-
 export interface FrameProps {
   schedule: Schedule
   setup: DisplaySetup
@@ -68,9 +68,9 @@ export interface FrameProps {
 }
 
 /**
- * A touch frame for the shul's wall. The sky outside fills the top, the sun where it really is between netz and
- * shkia, with the time in it; the minyanim stand on the ground below, which rises over the sky when a tab is pressed.
- * On Shabbos and Yom Tov the tabs are gone, nothing takes a touch, and the ground lists the day's times.
+ * A touch frame for the shul's wall: the day as a gold dial with the time in it, the next minyanim under it, and four
+ * keys. A key opens its page and the dial moves into the corner. On Shabbos and Yom Tov the keys are gone, nothing
+ * takes a touch, and the day's pages turn by themselves beneath the dial.
  */
 export function Frame({ schedule, setup, days, minutes, height, initialTab }: FrameProps) {
   const t = useT()
@@ -100,225 +100,317 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
     }
   }, [open])
 
-  const { rise, set } = sunTimes(today.zmanim)
-  const sunUp = minutes >= rise && minutes < set
-  const ground = GROUND[(setup.theme ?? (sunUp ? 'light' : 'dark')) === 'light' ? 'day' : 'night']
+  const { set } = sunTimes(today.zmanim)
   // The Hebrew date moves on at shkia.
   const hebrewDay = minutes >= set && tomorrow ? tomorrow : today
-  const homeSky = Math.round(height * (locked ? 0.36 : 0.51))
-  const marks = useMemo(
-    () =>
-      zmanimList(today)
-        .map((z) => z.minutes)
-        .filter((m) => m > rise && m < set),
-    [today, rise, set],
+  const sky = skyAt(today.zmanim, minutes)
+  const tefila = useTefilaRows()
+  const minyan = tefila(today).find(
+    (r) => !r.cancelled && !r.untimed && !r.zman && r.minutes !== null && !isPast(r, minutes),
   )
   const show = (block: DisplayBlock) => blockOn(setup, block)
   const panel = {
     schedule,
     days: days.slice(1),
     minutes,
-    height: height - OPEN_SKY - TABS_H,
+    height: height - HEADER_H - TABS_H,
   }
   // One still being typed in the admin has no address to scan yet.
   const links = (setup.links ?? []).filter(
     (l) => /^https:\/\/\S+\.\S+/.test(l.url) && t.text(l.title),
   )
-  const rise0 = homeSky - OPEN_SKY
+  const size: DialSize = open ? 'corner' : locked ? 'holy' : 'full'
 
   return (
-    <GroundContext.Provider value={ground}>
-      <View
-        ref={root}
-        pointerEvents={locked ? 'none' : 'auto'}
-        style={[
-          { width: WIDTH, height, overflow: 'hidden', backgroundColor: ground.background },
-          web({
-            userSelect: 'none',
-            touchAction: locked ? 'none' : 'manipulation',
-            direction: t.rtl ? 'rtl' : 'ltr',
-          }),
-        ]}
-      >
-        <Pressable
-          accessibilityLabel={open ? 'Close' : undefined}
-          disabled={!open}
-          onPress={() => setTab(null)}
-          style={{ height: homeSky }}
+    <View
+      ref={root}
+      pointerEvents={locked ? 'none' : 'auto'}
+      style={[
+        { width: WIDTH, height, overflow: 'hidden', backgroundColor: INK.deep },
+        web({
+          // The room takes a little of the sky outside.
+          backgroundImage: `radial-gradient(130% 70% at 50% 24%, ${mix(INK.base, sky.mid, 0.34)} 0%, ${mix(INK.base, sky.top, 0.2)} 42%, ${INK.deep} 100%)`,
+          userSelect: 'none',
+          touchAction: locked ? 'none' : 'manipulation',
+          direction: t.rtl ? 'rtl' : 'ltr',
+        }),
+      ]}
+    >
+      <DialPlace size={size}>
+        <Dial
+          day={today}
+          minutes={minutes}
+          hebrewDay={hebrewDay.hebrew.day}
+          next={minyan?.minutes ?? undefined}
+          small={size !== 'full'}
+        />
+      </DialPlace>
+      <Heading
+        today={today}
+        hebrewDay={hebrewDay}
+        minutes={minutes}
+        size={size}
+        onClose={() => setTab(null)}
+      />
+      {open ? (
+        <View
+          key={open}
+          style={{ position: 'absolute', top: HEADER_H, left: 0, right: 0, height: panel.height }}
         >
-          <Sky
-            zmanim={today.zmanim}
+          {open === 'luach' && <LuachPanel {...panel} />}
+          {open === 'tefila' && <TefilaPanel {...panel} />}
+          {open === 'shiurim' && <ShiurimPanel {...panel} />}
+          {open === 'news' && <NewsPanel {...panel} links={links} show={show} />}
+        </View>
+      ) : locked ? (
+        <View style={{ position: 'absolute', top: HOLY_H, left: 0, right: 0 }}>
+          <Pinned days={days} minutes={minutes} />
+          <HolyPages
+            days={days}
+            schedule={schedule}
             minutes={minutes}
-            hebrewDay={hebrewDay.hebrew.day}
-            height={homeSky}
-            apex={open ? undefined : locked ? homeSky - 92 : APEX}
-            marks={marks}
+            height={height - HOLY_H - PINNED_H}
+            show={show}
           />
-          <Heading
+        </View>
+      ) : (
+        <View style={{ position: 'absolute', top: DIAL.height, left: 0, right: 0 }}>
+          <Home
             today={today}
             tomorrow={tomorrow}
-            hebrewDay={hebrewDay}
             minutes={minutes}
-            open={!!open}
-            locked={locked}
-            height={homeSky}
+            height={height - DIAL.height - TABS_H}
+            notices={show('notices') ? today.notices : []}
           />
-        </Pressable>
-
-        <View
-          style={[
-            {
-              position: 'absolute',
-              top: OPEN_SKY,
-              left: 0,
-              right: 0,
-              height: height - OPEN_SKY,
-              backgroundColor: ground.background,
-              transform: [{ translateY: open ? 0 : rise0 }],
-            },
-            eased('transform'),
-          ]}
-        >
-          {open ? (
-            <View key={open} style={{ height: panel.height }}>
-              {open === 'luach' && <LuachPanel {...panel} />}
-              {open === 'tefila' && <TefilaPanel {...panel} />}
-              {open === 'shiurim' && <ShiurimPanel {...panel} />}
-              {open === 'news' && <NewsPanel {...panel} links={links} show={show} />}
-            </View>
-          ) : locked ? (
-            <HolyPages
-              days={days}
-              schedule={schedule}
-              minutes={minutes}
-              height={height - homeSky}
-              show={show}
-            />
-          ) : (
-            <Home
-              today={today}
-              tomorrow={tomorrow}
-              minutes={minutes}
-              height={height - homeSky - TABS_H}
-              notices={show('notices') ? today.notices : []}
-            />
-          )}
         </View>
-
-        {!locked && <TabBar open={open} onPress={(k) => setTab(k === open ? null : k)} />}
-      </View>
-    </GroundContext.Provider>
+      )}
+      {!locked && <TabBar open={open} onPress={(k) => setTab(k === open ? null : k)} />}
+    </View>
   )
 }
 
 // ---------------------------------------------------------------------------
-// In the sky: the time, the date, the next zman
-
-const WHITE = '#ffffff'
-const shade = web({ textShadow: '0 1px 12px rgba(8, 20, 45, 0.35)' })
+// The time and the date: in the dial, or beside it
 
 function Heading({
   today,
-  tomorrow,
   hebrewDay,
   minutes,
-  open,
-  locked,
-  height,
+  size,
+  onClose,
 }: {
   today: DaySchedule
-  tomorrow?: DaySchedule
   hebrewDay: DaySchedule
   minutes: Minutes
-  open: boolean
-  locked: boolean
-  height: number
+  size: DialSize
+  onClose: () => void
 }) {
   const t = useT()
   const titles = useDayTitles()
   const clock = t.clock(minutes)
   const civil = `${t.weekday(today.weekday)}, ${t.date(today.date)}`
-  const ahead = zmanimList(today).find((z) => z.minutes > minutes)
-  const first = !ahead && tomorrow ? zmanimList(tomorrow)[0] : undefined
-  const next = ahead ?? (first && { ...first, minutes: first.minutes + 24 * 60 })
-  const what = titles(hebrewDay, true).slice(0, 2).join(', ')
+  const what = titles(size === 'holy' && holy(today) ? today : hebrewDay, true)
+    .slice(0, 2)
+    .join(', ')
+  const next = zmanimList(today).find((z) => z.minutes > minutes)
   const layer = (shown: boolean) => [
-    { position: 'absolute' as const, top: 0, left: 0, right: 0, opacity: shown ? 1 : 0 },
-    shade,
-    eased('opacity', 260),
+    { position: 'absolute' as const, top: 0, opacity: shown ? 1 : 0 },
+    // Out at once, in once the dial has made room.
+    eased('opacity', shown ? 520 : 120),
   ]
+  const start = { textAlign: t.rtl ? 'right' : 'left' } as const
+  const glow = web({ textShadow: '0 0 44px rgba(255, 214, 140, 0.35)' }) as TextStyle
   return (
     <>
       <View
-        aria-hidden={open}
-        style={[...layer(!open), { height, alignItems: 'center', paddingTop: locked ? 22 : 30 }]}
-      >
-        <Words
-          size={locked ? 176 : 204}
-          serif
-          color={WHITE}
-          style={{ lineHeight: locked ? 190 : 216, letterSpacing: -4 }}
-        >
-          {clock}
-        </Words>
-        <Words size={48} serif color={WHITE} lines={1}>
-          {hebrewDay.hebrew.he}
-        </Words>
-        <Words size={26} color={WHITE} lines={1}>
-          {what ? `${civil}, ${what}` : civil}
-        </Words>
-        {next && !locked && (
-          <View
-            style={{
-              position: 'absolute',
-              bottom: 62,
-              alignItems: 'center',
-            }}
-          >
-            <Words size={26} color={WHITE}>
-              {`${t.text(next.name)} ${t.until(next.minutes - minutes)}`}
-            </Words>
-            <Words size={66} serif color={WHITE}>
-              {t.clock(next.minutes)}
-            </Words>
-          </View>
-        )}
-      </View>
-      <View
-        aria-hidden={!open}
+        aria-hidden={size !== 'full'}
+        pointerEvents="none"
         style={[
-          ...layer(open),
+          ...layer(size === 'full'),
           {
-            height: OPEN_SKY,
-            flexDirection: 'row',
+            top: DIAL.cy - 170,
+            left: DIAL.cx - 220,
+            width: 440,
+            height: 340,
             alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: SIDE,
+            justifyContent: 'center',
           },
         ]}
       >
-        <Words size={138} serif color={WHITE} style={{ letterSpacing: -3 }}>
+        <Words size={40} bold color={INK.gold} lines={1}>
+          {hebrewDay.hebrew.he}
+        </Words>
+        <Words
+          size={clock.length > 4 ? 162 : 186}
+          style={{ lineHeight: 186, letterSpacing: -4, ...glow }}
+        >
           {clock}
         </Words>
-        <View style={{ alignItems: 'flex-end', flexShrink: 1 }}>
-          <Words size={38} serif color={WHITE} lines={1}>
+        <Words size={26} color={INK.soft} lines={1}>
+          {civil}
+        </Words>
+        <Words size={26} color={INK.soft} lines={1}>
+          {what}
+        </Words>
+      </View>
+
+      <View
+        aria-hidden={size !== 'holy'}
+        pointerEvents="none"
+        style={[
+          ...layer(size === 'holy'),
+          { left: 392, right: SIDE - 8, height: HOLY_H, justifyContent: 'center' },
+        ]}
+      >
+        <Words
+          size={clock.length > 4 ? 142 : 168}
+          style={{ lineHeight: 168, letterSpacing: -4, ...glow }}
+        >
+          {clock}
+        </Words>
+        <Words size={40} bold color={INK.gold} lines={1} style={start}>
+          {hebrewDay.hebrew.he}
+        </Words>
+        <Words size={25} color={INK.soft} lines={1}>
+          {civil}
+        </Words>
+        <Words size={25} color={INK.soft} lines={1}>
+          {what}
+        </Words>
+      </View>
+      {next && (
+        <View
+          aria-hidden={size !== 'holy'}
+          pointerEvents="none"
+          style={[
+            ...layer(size === 'holy'),
+            {
+              left: 96,
+              width: 210,
+              height: HOLY_H,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+          ]}
+        >
+          <Words size={23} color={INK.soft} lines={2} style={{ textAlign: 'center' }}>
+            {t.text(next.name).replace(/ \((?:sun(?:rise|set))\)/, '')}
+          </Words>
+          <Words size={54} color={INK.gold}>
+            {t.clock(next.minutes)}
+          </Words>
+        </View>
+      )}
+
+      <View
+        aria-hidden={size !== 'corner'}
+        pointerEvents={size === 'corner' ? 'auto' : 'none'}
+        style={[
+          ...layer(size === 'corner'),
+          {
+            left: 232,
+            right: SIDE - 8,
+            height: HEADER_H,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 24,
+          },
+        ]}
+      >
+        <Words size={112} style={{ letterSpacing: -3 }}>
+          {clock}
+        </Words>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Words size={27} bold color={INK.gold} lines={1} style={start}>
             {hebrewDay.hebrew.he}
           </Words>
-          <Words size={24} color={WHITE} lines={1}>
+          <Words size={20} color={INK.soft} lines={2}>
             {civil}
           </Words>
         </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          disabled={size !== 'corner'}
+          onPress={onClose}
+          style={({ pressed }) => [
+            { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
+            ...keyStyle(false, pressed),
+            { borderRadius: 38 },
+          ]}
+        >
+          <X size={36} color={INK.text} strokeWidth={2} />
+        </Pressable>
       </View>
     </>
   )
 }
 
-// ---------------------------------------------------------------------------
-// On the ground, with no tab open
+/** What everyone wants to know on Shabbos, up the whole time its pages turn. */
+function Pinned({ days, minutes }: { days: DaySchedule[]; minutes: Minutes }) {
+  const t = useT()
+  const w = words(t.lang)
+  const day = holyDay(days, minutes)?.day
+  if (!day) return null
+  const after = days[days.indexOf(day) + 1]
+  const tomorrow = day.date !== days[1].date
+  const tzeis = after && holy(after) ? w.tzeis : day.weekday === 6 ? w.tzeisShabbos : w.tzeisYomTov
+  // Each goes once it has passed, and the last one left takes the whole width.
+  const items = headlines(day, after).filter((x) => tomorrow || x.minutes >= minutes)
+  const next = tomorrow ? undefined : items[0]
+  const alone = items.length === 1
+  if (!items.length) return <View style={{ height: PINNED_H }} />
+  return (
+    <View
+      style={{
+        height: PINNED_H,
+        marginHorizontal: SIDE,
+        borderTopWidth: 1.5,
+        borderBottomWidth: 1.5,
+        borderColor: 'rgba(246, 207, 135, 0.4)',
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 20,
+      }}
+    >
+      {items.map((x) => (
+        <View
+          key={x.key}
+          style={[
+            { flexShrink: 1, minWidth: 0 },
+            alone && {
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            },
+          ]}
+        >
+          <Words size={alone ? 42 : 24} color={x === next ? INK.text : INK.soft} lines={1}>
+            {x.name ? t.text(x.name) : tzeis}
+            {tomorrow && x === items[0] ? `, ${t.s.tomorrow.toLowerCase()}` : ''}
+          </Words>
+          <Words
+            size={alone ? 84 : 62}
+            bold={x === next}
+            color={INK.gold}
+            style={{ lineHeight: alone ? 90 : 66 }}
+          >
+            {t.clock(x.minutes)}
+          </Words>
+        </View>
+      ))}
+    </View>
+  )
+}
 
-const NEXT_H = 132
-const ROW_H = 60
-const TICKER_H = 112
+// ---------------------------------------------------------------------------
+// Under the dial, with no tab open
+
+const NEXT_H = 112
+const ROW_H = 54
+const TICKER_H = 84
 
 function Home({
   today,
@@ -334,7 +426,6 @@ function Home({
   notices: Notice[]
 }) {
   const t = useT()
-  const ground = useGround()
   const rowsOf = useRows()
   const tefila = useTefilaRows()
   const rowsFor = (day: DaySchedule) =>
@@ -344,69 +435,69 @@ function Home({
   const rows = over && tomorrow ? rowsFor(tomorrow) : left
   const next = rows.find((r) => !r.cancelled && !r.untimed)
   const ticker = useTicker(notices)
-  const room = height - NEXT_H - 26 - (ticker ? TICKER_H : 20)
+  const room = height - NEXT_H - (ticker ? TICKER_H : 20)
   const fits = Math.max(0, Math.floor(room / ROW_H))
   const rest = rows.filter((r) => r !== next).slice(0, fits)
-  // Room left under today's last minyan goes to tomorrow's first ones, under a heading a row high.
-  const then =
-    !over && tomorrow ? rowsFor(tomorrow).slice(0, Math.max(0, fits - rest.length - 1)) : []
+  // Room left under today's last minyan goes to tomorrow's first ones.
+  const then = !over && tomorrow ? rowsFor(tomorrow).slice(0, Math.max(0, fits - rest.length)) : []
   if (!next)
     return (
       <View style={{ padding: SIDE }}>
-        <Words size={30} color={ground.soft}>
+        <Words size={30} color={INK.soft}>
           {t.s.noMinyanim}
         </Words>
       </View>
     )
   return (
-    <View style={{ height, paddingHorizontal: SIDE, paddingTop: 26 }}>
+    <View style={{ height, paddingHorizontal: SIDE }}>
       <View
         style={{
-          height: NEXT_H - 12,
-          marginHorizontal: -18,
-          paddingHorizontal: 26,
-          marginBottom: 12,
-          borderRadius: 26,
-          backgroundColor: ground.glow,
+          height: NEXT_H,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 20,
+          borderBottomWidth: 1.5,
+          borderBottomColor: 'rgba(246, 207, 135, 0.4)',
         }}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Words size={next.name.length > 18 ? 32 : 42} serif color={ground.onGlow} lines={1}>
+          <Words size={next.name.length > 18 ? 36 : 48} bold lines={1}>
             {next.name}
           </Words>
-          <Words size={25} color={ground.onGlow} lines={1}>
+          <Words size={25} color={INK.gold} lines={1}>
             {over ? t.s.tomorrow : t.until((next.minutes ?? minutes) - minutes)}
             {next.detail ? `, ${next.detail}` : ''}
           </Words>
         </View>
-        <Words size={82} serif color={ground.onGlow} style={{ letterSpacing: -2 }}>
+        <Words size={92} color={INK.gold} style={{ letterSpacing: -2 }}>
           {next.time}
         </Words>
       </View>
       {rest.map((row, i) => (
-        <TimeRow key={row.key} row={row} size={29} height={ROW_H} last={i === rest.length - 1} />
+        <TimeRow
+          key={row.key}
+          row={{ ...row, detail: undefined }}
+          size={29}
+          height={ROW_H}
+          fixed
+          last={i === rest.length - 1 && !then.length}
+        />
       ))}
-      {then.length > 0 && tomorrow && (
-        <>
-          <View style={{ height: ROW_H, justifyContent: 'flex-end' }}>
-            <Words size={27} serif color={ground.soft}>
-              {holy(tomorrow) ? t.dayTitle(tomorrow) : t.s.tomorrow}
-            </Words>
-          </View>
-          {then.map((row, i) => (
-            <TimeRow
-              key={row.key}
-              row={row}
-              size={29}
-              height={ROW_H}
-              last={i === then.length - 1}
-            />
-          ))}
-        </>
-      )}
+      {tomorrow &&
+        then.map((row, i) => (
+          <TimeRow
+            key={row.key}
+            row={{
+              ...row,
+              detail: undefined,
+              aside: holy(tomorrow) ? t.weekday(tomorrow.weekday) : t.s.tomorrow,
+            }}
+            size={29}
+            height={ROW_H}
+            fixed
+            last={i === then.length - 1}
+          />
+        ))}
       {ticker && <Ticker {...ticker} />}
     </View>
   )
@@ -415,14 +506,18 @@ function Home({
 /** The day's sponsors and mazal tovs, taking turns on one line. */
 function useTicker(notices: Notice[]) {
   const t = useT()
-  const sponsorLines = useSponsorLines()
   const items = notices
     .filter((n) => n.kind === 'sponsor' || n.kind === 'simcha')
     .map((n) => {
-      const { name, why } = sponsorLines(n)
-      const text = why ? `${name}, ${why}` : name
+      const { name, why, written } = sponsorLines(t, n)
+      const text = written ?? why ?? ''
       // Many are already written "Sponsored by…".
-      return { id: n.id, label: /^sponsored/i.test(text) ? '' : t.noticeKind(n.kind), text }
+      return {
+        id: n.id,
+        label: !name && /^sponsored/i.test(text) ? '' : t.noticeKind(n.kind),
+        name,
+        text,
+      }
     })
   const [turn, setTurn] = useState(0)
   const [shown, setShown] = useState(true)
@@ -446,7 +541,6 @@ function useTicker(notices: Notice[]) {
 }
 
 function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
-  const ground = useGround()
   return (
     <View
       style={[
@@ -463,11 +557,14 @@ function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
       ]}
     >
       {!!item.label && (
-        <Words size={22} serif color={ground.ink}>
+        <Words size={22} bold color={INK.gold}>
           {item.label}
         </Words>
       )}
-      <Words size={22} color={ground.soft} lines={2}>
+      <Words size={22} color={INK.soft} lines={2}>
+        {!!item.name && (
+          <Text style={{ color: INK.text, fontFamily: FACE_BOLD }}>{item.name} </Text>
+        )}
         {item.text}
       </Words>
     </View>
@@ -478,11 +575,7 @@ function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
 // Tabs
 
 function TabBar({ open, onPress }: { open: Tab | null; onPress: (k: Tab) => void }) {
-  const t = useT()
-  const ground = useGround()
-  const w = words(t.lang)
-  const width = (WIDTH - 24) / TABS.length
-  const i = TABS.findIndex((x) => x.key === open)
+  const w = words(useT().lang)
   return (
     <View
       accessibilityRole="tablist"
@@ -492,79 +585,34 @@ function TabBar({ open, onPress }: { open: Tab | null; onPress: (k: Tab) => void
         right: 0,
         bottom: 0,
         height: TABS_H,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
+        paddingHorizontal: 24,
+        paddingTop: 14,
+        paddingBottom: 28,
         flexDirection: 'row',
-        backgroundColor: ground.raised,
-        borderTopWidth: 1,
-        borderTopColor: ground.line,
+        gap: 14,
       }}
     >
-      <View
-        style={[
-          {
-            position: 'absolute',
-            top: 10,
-            bottom: 10,
-            [t.rtl ? 'right' : 'left']: 16,
-            width: width - 8,
-            borderRadius: 24,
-            backgroundColor: ground.ink,
-            opacity: i < 0 ? 0 : 1,
-            transform: [{ translateX: Math.max(i, 0) * width * (t.rtl ? -1 : 1) }],
-          },
-          eased('transform, opacity', 320),
-        ]}
-      />
-      {TABS.map(({ key, Icon }) => (
-        <TabButton
-          key={key}
-          label={w[key]}
-          on={key === open}
-          ground={ground}
-          Icon={Icon}
-          onPress={() => onPress(key)}
-        />
-      ))}
+      {TABS.map(({ key, Icon }) => {
+        const on = key === open
+        return (
+          <Pressable
+            key={key}
+            accessibilityRole="tab"
+            aria-selected={on}
+            accessibilityLabel={w[key]}
+            onPress={() => onPress(key)}
+            style={({ pressed }) => [
+              { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+              ...keyStyle(on, pressed),
+            ]}
+          >
+            <Icon size={42} color={on ? INK.onGold : INK.gold} strokeWidth={1.75} />
+            <Words size={20.5} bold color={on ? INK.onGold : INK.text} lines={1}>
+              {w[key]}
+            </Words>
+          </Pressable>
+        )
+      })}
     </View>
-  )
-}
-
-function TabButton({
-  label,
-  on,
-  ground,
-  Icon,
-  onPress,
-}: {
-  label: string
-  on: boolean
-  ground: Ground
-  Icon: typeof Clock
-  onPress: () => void
-}) {
-  const color = on ? ground.background : ground.ink
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      aria-selected={on}
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => [
-        {
-          flex: 1,
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-          transform: [{ scale: pressed ? 0.95 : 1 }],
-        },
-        eased('transform', 140),
-      ]}
-    >
-      <Icon size={36} color={color} strokeWidth={1.75} />
-      <Words size={21} color={color} lines={1}>
-        {label}
-      </Words>
-    </Pressable>
   )
 }

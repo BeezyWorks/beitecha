@@ -164,13 +164,16 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   `auto`: black from an hour after the day's last event to an hour before the next day's first). Today hides past
   events but one just started, and pages what doesn't fit rather than shrinking it.
 - **Touch frame** (a display setup with `kind: 'frame'`, `display/frame/`): a small upright touch screen (a digital
-  picture frame) at the same `/<slug>/display/<id>`, always `WIDTH` across and as tall as the screen's shape. The sky is the
-  background: its colors blend between the day's zmanim (`solar.ts`), the sun travels from netz to shkia with the zmanim
-  dotted on its path, and at night the moon has the Hebrew date's shape. Four tabs (luach, tefila, shiurim, announcements
-  with `links` as QR codes) raise the ground over it and close after a minute. **No touch on Shabbos or Yom Tov**
+  picture frame) at the same `/<slug>/display/<id>`, always `WIDTH` across and as tall as the screen's shape. The day is a
+  dial (`Dial.tsx`): midnight at the bottom, lit from netz to shkia, notched at the zmanim named around it, the sun or the
+  moon (the Hebrew date's shape) where it is now, and a line to the next minyan. Four keys (luach, tefila, shiurim,
+  announcements with `links` as QR codes) open a page, the dial moving into the corner, and close after a minute. **No touch on Shabbos or Yom Tov**
   (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
   (`location.israel`); meanwhile it turns by itself between the day's one schedule
-  (minyanim and shiurim together, zmanim underneath) and pages of announcements (`HolyPages.tsx`), hides the QR codes, and ignores new data, settings and code.
+  (minyanim and shiurim together, what's over dimmed, zmanim underneath) and pages of announcements (`HolyPages.tsx`)
+  with the shiur before Mincha, Mincha and tzeis pinned above them until each passes (`headlines.ts`), hides the QR codes, and ignores new data, settings and code.
+  Announcements have a section per thing sponsored: `sponsoredBy`, then `inHonorOf`. One with no `sponsoredBy` is shown as
+  it was written; never split its text.
   Its clock is corrected by the server's `Date` header (`useTrueClock`: a frame forgets the time in a power cut) and shows
   no times rather than wrong ones. `?at=2026-12-25T16:30` pretends a time. Its look is its own (`look.ts`), the one
   place besides the listed components with raw colors. The admin's preview draws the same `Frame` from the draft.

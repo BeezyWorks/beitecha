@@ -317,21 +317,23 @@ function SetupCard({
         </Stack>
       )}
 
-      <Stack gap="xs">
-        <Text variant="label" color={SemanticColor.TextSecondary}>
-          Theme
-        </Text>
-        <Segments<NonNullable<DisplaySetup['theme']> | 'sun'>
-          options={[
-            ...(frame ? [{ key: 'sun' as const, label: 'With the sun' }] : []),
-            { key: 'light', label: 'Light' },
-            { key: 'dark', label: 'Dark' },
-          ]}
-          value={setup.theme ?? (frame ? 'sun' : oled ? 'dark' : 'light')}
-          onChange={(theme) => onChange({ theme: theme === 'sun' ? undefined : theme })}
-          accessibilityLabel="Theme"
-        />
-      </Stack>
+      {/* The touch frame has one look of its own. */}
+      {!frame && (
+        <Stack gap="xs">
+          <Text variant="label" color={SemanticColor.TextSecondary}>
+            Theme
+          </Text>
+          <Segments<NonNullable<DisplaySetup['theme']>>
+            options={[
+              { key: 'light', label: 'Light' },
+              { key: 'dark', label: 'Dark' },
+            ]}
+            value={setup.theme ?? (oled ? 'dark' : 'light')}
+            onChange={(theme) => onChange({ theme })}
+            accessibilityLabel="Theme"
+          />
+        </Stack>
+      )}
 
       <Stack gap="xs">
         <Text variant="label" color={SemanticColor.TextSecondary}>

@@ -494,6 +494,18 @@ describe('which shul, and the connection', () => {
     expect(await connections(slug)).toHaveLength(2)
   })
 
+  it('replaces a person’s older sign-in when the same chat app is added again', async () => {
+    const owner = user('owner')
+    const slug = await newShul(owner)
+    expect((await tool(owner, 'list_notices', {}, { azp: 'client-one' })).isError).toBe(false)
+    expect((await tool(owner, 'list_notices', {}, { azp: 'client-two' })).isError).toBe(false)
+    const rows = await connections(slug)
+    expect(rows).toHaveLength(2)
+    expect(rows.filter((r: any) => r.revoked_at === null)).toHaveLength(1)
+    // The older one is the revoked one, and the newer keeps working.
+    expect((await tool(owner, 'list_notices', {}, { azp: 'client-two' })).isError).toBe(false)
+  })
+
   it('respects the limit of three connections a person has in one shul', async () => {
     const owner = user('owner')
     const slug = await newShul(owner)

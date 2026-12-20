@@ -369,7 +369,13 @@ function ConnectionCard({ c, canManage }: { c: Connection; canManage: boolean })
           <Badge label={MODE_LABELS[c.mode]} tone={c.mode === 'publish' ? 'accent' : 'success'} />
         )}
       </Stack>
-      <Text variant="body">{isKey ? levelsText(effective) : scopeList(c.scopes)}</Text>
+      <Text variant="body">
+        {isKey
+          ? levelsText(effective)
+          : c.ownerAccess
+            ? 'Full owner access: everything an owner can do, live'
+            : scopeList(c.scopes)}
+      </Text>
       {cut && (
         <Text variant="caption" color={SemanticColor.TextSecondary}>
           Cut to what {c.mine ? 'you' : (c.userName ?? 'its maker')} may do now. Set it as{' '}

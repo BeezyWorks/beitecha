@@ -37,10 +37,11 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
 - **The MCP is the full admin.** `worker/mcp.ts` (hosted at `/mcp`, OAuth) reads and writes everything the admin does: one-time
   things through the original tools; the weekly schedule through `get_schedule`, `create/update/delete_weekly_event` (`rule.*`
   operations, merge patches on an `EventDef`; their descriptions carry the whole rule language, `RULE_GRAMMAR`, whose
-  examples a test validates, so keep it in step with `types.ts`) and `preview_weekly_event` (a saved or proposed event's
+  examples a test validates, so keep it in step with `types.ts`) `adjust_weekly_rule` (one rule of an event, by number: `shift_minutes` wraps or adds to its time as an offset, so the zman it follows stays; `patch` merges other rule fields) and `preview_weekly_event` (a saved or proposed event's
   times and matching rule over dates, with `validate()`'s issues; saves nothing); `update_settings` (`settings.update`, a merge patch; undo restores the old
   settings whole); and, for owners, `list_team`, `set_permissions` and `invite_member`. An **owner** over the assistant does everything,
   never held for approval (`authedOf`, `writeOperation`); keys an owner makes keep the scopes and mode they were made with.
+  A revoked assistant sign-in (OAuth connection) is final unless an owner restores it in Assistants & API → Revoked (`restoreConnection`); adding the connector again makes a new client, and the person's older active sign-ins in that shul with the same label are revoked then.
   **Everyone else is per person, per area** (`members.mcp_grants`, set by an owner in Team or over MCP, or at invite):
   `{ area: 'direct' | 'approval' }`, an area left out is not allowed. Areas are the engine's `Scope`s: `minyanim` and `shiurim`
   (the weekly events by their kind, and one-time changes to events of that kind: `operationScopes(…, byKind)`), `settings`,

@@ -284,13 +284,15 @@ export async function listConnections(request: Request, env: Env, slug: string):
     ...settings,
     /** The most a key the viewer makes may do. */
     limits: await limitsOf(env, shul.id, user.id, settings.defaultMode),
-    connections: results.map((r) =>
-      connectionView(
+    connections: results.map((r) => ({
+      ...connectionView(
         r,
         user.id,
         r.user_role ? makerLimits(r.user_role, r.mcp_grants, settings.defaultMode) : {},
       ),
-    ),
+      // An owner's signed-in assistant does everything they may, whatever its stored scopes say.
+      ownerAccess: r.kind === 'oauth' && r.user_role === 'owner',
+    })),
   })
 }
 
@@ -986,6 +988,15 @@ export async function requireOAuthConnection(
       )
     throw new ApiError(403, 'assistants_off', ASSISTANTS_OFF)
   }
+  // Adding the connector again (or reinstalling it) registers a new client; its older sign-ins in this shul,
+  // the same person's with the same name ("Mattaniah's Claude"), are replaced rather than left to pile up.
+  await env.DB.prepare(
+    `UPDATE connections SET revoked_at = ?1
+     WHERE shul_id = ?2 AND user_id = ?3 AND kind = 'oauth' AND label = ?4 AND oauth_client_id != ?5
+       AND revoked_at IS NULL`,
+  )
+    .bind(now, shul.id, identity.userId, inserted.label, identity.clientId)
+    .run()
   return authedOf(env, request, { ...inserted, ...shulFields(shul) }, now)
 }
 

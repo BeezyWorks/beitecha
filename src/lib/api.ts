@@ -91,6 +91,8 @@ export interface Connection {
   levels: Levels
   /** The most its maker may give it now; a key is cut to this when it's used. */
   limits?: Levels
+  /** An owner's assistant sign-in: full access, whatever its scopes say. */
+  ownerAccess?: boolean
   createdAt: number
   expiresAt: number | null
   revokedAt: number | null

@@ -1,4 +1,4 @@
-import { Card, SemanticColor, Stack, Text, ToggleSwitch } from '@beezyworks/design'
+import { Button, Card, SemanticColor, Stack, Text, ToggleSwitch } from '@beezyworks/design'
 import {
   FAST_ENDS_PRESETS,
   type SelichosMinhag,
@@ -12,6 +12,7 @@ import { Field } from '@/components/Field'
 import { NumberField } from '@/components/NumberField'
 import { Segments } from '@/components/Segments'
 import { Select } from '@/components/Select'
+import { findPlace } from '@/lib/geocode'
 import { CustomZmanimCard } from './CustomZmanimCard'
 import { zmanLabel } from './forms'
 import { SectionPage } from './SectionPage'
@@ -19,7 +20,8 @@ import { useAdmin } from './store'
 
 /** Where the shul is and whose zmanim it keeps; saved from the save bar. */
 export function ZmanimSection() {
-  const { schedule, setSchedule } = useAdmin()
+  const { schedule, setSchedule, profile } = useAdmin()
+  const [lookup, setLookup] = React.useState<{ busy?: boolean; note?: string }>({})
   if (!schedule) return null
   const { location } = schedule.settings
   const zmanim = schedule.settings.zmanim ?? {}
@@ -34,6 +36,28 @@ export function ZmanimSection() {
     setSettings({ ...schedule.settings, location: { ...location, ...patch } })
   const setZmanim = (patch: Partial<NonNullable<ShulSettings['zmanim']>>) =>
     setSettings({ ...schedule.settings, zmanim: { ...zmanim, ...patch } })
+  const address = [profile?.address, profile?.city].filter(Boolean).join(', ')
+  const fillFromAddress = async () => {
+    setLookup({ busy: true })
+    try {
+      const place = await findPlace(address)
+      if (!place)
+        return setLookup({ note: 'No place found for that address. Check it under Shul settings.' })
+      setSettings({
+        ...schedule.settings,
+        location: {
+          ...location,
+          latitude: place.latitude,
+          longitude: place.longitude,
+          ...(place.elevation !== undefined && { elevation: place.elevation }),
+          ...(place.timeZone && { timeZone: place.timeZone }),
+        },
+      })
+      setLookup({ note: `Filled in from: ${place.label}. Check it, then save.` })
+    } catch (e) {
+      setLookup({ note: e instanceof Error ? e.message : 'The lookup failed.' })
+    }
+  }
   const fastEnds = zmanim.fastEnds ?? { angle: 6.45 }
   const fastEndsKey =
     FAST_ENDS_PRESETS.find((p) => JSON.stringify(p.value) === JSON.stringify(fastEnds))?.key ??
@@ -47,6 +71,20 @@ export function ZmanimSection() {
     >
       <Card gap="md">
         <Text variant="sectionHeader">Location</Text>
+        <Stack gap="sm">
+          <Button
+            size="sm"
+            title={lookup.busy ? 'Looking…' : 'Fill in from the shul’s address'}
+            disabled={!address || lookup.busy}
+            onPress={fillFromAddress}
+          />
+          <Text variant="body" color={SemanticColor.TextSecondary}>
+            {lookup.note ??
+              (address
+                ? `Looks up latitude, longitude, elevation and time zone for ${address}.`
+                : 'Add the shul’s street address under Shul settings to look these up.')}
+          </Text>
+        </Stack>
         <Stack direction="row" gap="md">
           <Stack grow width={0}>
             <NumberField

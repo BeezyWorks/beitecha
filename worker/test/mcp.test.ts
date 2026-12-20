@@ -673,6 +673,34 @@ describe('tools', () => {
       patch: { room: 'Main' },
     })
     expect(upd.text).toContain('Live now.')
+    // One rule at a time: shift only the Shabbos-like rule, leave the other alone.
+    await tool(owner, 'update_weekly_event', {
+      id: 'extra-minyan',
+      patch: {
+        rules: [{ when: { tag: 'fast' }, time: { zman: 'sunset' } }, { time: { clock: '05:45' } }],
+      },
+    })
+    const shifted = await tool(owner, 'adjust_weekly_rule', {
+      id: 'extra-minyan',
+      rule: 1,
+      shift_minutes: -10,
+    })
+    expect(shifted.isError).toBe(false)
+    expect(shifted.text).toContain('Live now.')
+    const again = await tool(owner, 'adjust_weekly_rule', {
+      id: 'extra-minyan',
+      rule: 1,
+      shift_minutes: 4,
+    })
+    expect(again.isError).toBe(false)
+    const after = (await schedule(slug)).events.find((e: any) => e.id === 'extra-minyan')
+    expect(after.rules[0].time).toEqual({ offset: -6, of: { zman: 'sunset' } })
+    expect(after.rules[1]).toEqual({ time: { clock: '05:45' } })
+    expect(
+      (await tool(owner, 'adjust_weekly_rule', { id: 'extra-minyan', rule: 9, shift_minutes: 1 }))
+        .isError,
+    ).toBe(true)
+
     // A rule naming a civil holiday as a Jewish one would never apply: refused, with what to write instead.
     const xmas = await tool(owner, 'update_weekly_event', {
       id: 'extra-minyan',

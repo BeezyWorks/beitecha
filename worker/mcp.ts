@@ -11,8 +11,10 @@ import {
   type Entry,
   type EventDef,
   type Operation,
+  type Rule,
   type Schedule,
   type Scope,
+  type TimeExpr,
 } from '@beitecha/engine'
 
 import { ownChanges, undoForConnection, keyChangeView } from './changes'
@@ -800,6 +802,75 @@ const TOOLS: Tool[] = [
     required: ['id', 'patch'],
     needs: ['minyanim', 'shiurim'],
   }),
+  {
+    name: 'adjust_weekly_rule',
+    title: 'Change one rule of a weekly event',
+    description:
+      'Change ONE rule of a RECURRING weekly event (every matching day, from now on), leaving its other rules, its recurrence conditions and its one-time changes alone. This is not a one-time change to a single date (that is retime_event). Give the event id and rule: the rule’s number as get_schedule or preview_weekly_event shows it (1 = first). shift_minutes moves the time relative to however it is worked out, so the zman or event it follows stays in it: -10 is ten minutes earlier on every day the rule covers; on a rule that already has an offset it is added to it (a +5 offset shifted by -10 becomes -5). patch is a merge patch of that rule’s other fields (when, from, to, time, note; null removes). Same approval as other weekly changes; undo_change restores the previous rule. Use preview_weekly_event with from/to before and after to check the days it affects, including the days the other rules cover.',
+    properties: {
+      id: str('The event id'),
+      rule: { type: 'integer', description: 'Which rule, 1 = the first' },
+      shift_minutes: {
+        type: 'integer',
+        description: 'Signed minutes to add to the rule’s time; negative is earlier',
+      },
+      patch: {
+        type: 'object',
+        description: 'Fields of that one rule to change (merge patch)',
+      },
+    },
+    required: ['id', 'rule'],
+    needs: ['minyanim', 'shiurim'],
+    async run(ctx, a) {
+      const auth = await ctx.connect(a.shul)
+      const id = typeof a.id === 'string' ? a.id : ''
+      const n = typeof a.rule === 'number' ? Math.trunc(a.rule) : NaN
+      const shift = a.shift_minutes
+      const patch = a.patch
+      if (shift === undefined && patch === undefined)
+        throw new ApiError(400, 'invalid', 'give shift_minutes and/or patch')
+      if (shift !== undefined && (typeof shift !== 'number' || !Number.isInteger(shift)))
+        throw new ApiError(400, 'invalid', 'shift_minutes must be a whole number of minutes')
+      if (
+        patch !== undefined &&
+        (typeof patch !== 'object' || patch === null || Array.isArray(patch))
+      )
+        throw new ApiError(400, 'invalid', 'patch must be an object')
+      const got = await schedulePart(ctx.env, auth.shul.id, auth.connection.scopes, 'event', id)
+      if (!('event' in got)) throw new ApiError(404, 'not_found', `No weekly event "${id}"`)
+      const rules = [...(got.event.rules as Rule[])]
+      if (!Number.isInteger(n) || n < 1 || n > rules.length)
+        throw new ApiError(400, 'invalid', `rule must be 1 to ${rules.length}`)
+      let next: Record<string, unknown> = { ...rules[n - 1] }
+      if (patch) {
+        for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
+          if (v === null && k !== 'time') delete next[k]
+          else next[k] = v
+        }
+      }
+      if (typeof shift === 'number' && shift !== 0) {
+        const time = next.time as TimeExpr | null | undefined
+        if (!time)
+          throw new ApiError(
+            400,
+            'invalid',
+            'that rule has no time (the event doesn’t happen on those days), so there is nothing to shift',
+          )
+        next.time =
+          'offset' in time && typeof time.offset === 'number'
+            ? { ...time, offset: time.offset + shift }
+            : { offset: shift, of: time }
+      }
+      rules[n - 1] = next as unknown as Rule
+      const op = { op: 'rule.update', id, patch: { rules } } as unknown as Operation
+      const out = await writeOperation(ctx.env, auth, op, {
+        key: await idempotencyKey(ctx.rpcId, op),
+        replayWindowMs: MCP_REPLAY_MS,
+      })
+      const said = await describeWrite(ctx.env, auth, op, out)
+      return { text: said, data: out.result }
+    },
+  },
   write((a) => pick('rule.delete', a, ['id']), {
     name: 'delete_weekly_event',
     title: 'Remove a weekly event',

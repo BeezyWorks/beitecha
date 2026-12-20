@@ -2,7 +2,7 @@
 import { todayIn, type Entry, type Notice, type Operation, type Schedule } from '@beitecha/engine'
 
 import type { Bulletin } from './parse'
-import { plan, type Change } from './plan'
+import { plan, said, type Change } from './plan'
 
 export interface Api {
   schedule(): Promise<Schedule>
@@ -16,7 +16,7 @@ export class Refused extends Error {}
 export interface Memory {
   /** The API key's connection, learned from the first write. */
   connectionId?: string
-  /** The text it last wrote to each notice: one that differs now was edited by hand, and is left alone. */
+  /** What it last wrote to each notice (`said`): one that differs now was edited by hand, and is left alone. */
   written: Record<string, string>
 }
 
@@ -55,9 +55,9 @@ export async function publish(api: Api, bulletin: Bulletin, memory: Memory): Pro
       }
       for (const { list, item } of result.after)
         if (list === 'notices') {
-          const { text, origin } = item as Notice
-          memory.written[item.id] = text?.en || text?.he || ''
-          memory.connectionId = origin?.connectionId ?? memory.connectionId
+          const notice = item as Notice
+          memory.written[item.id] = said(notice)
+          memory.connectionId = notice.origin?.connectionId ?? memory.connectionId
         }
       done.push(what)
     } catch (e) {

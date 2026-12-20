@@ -8,6 +8,7 @@ import {
 } from '@beitecha/engine'
 
 import type { Bulletin, NewsItem } from './parse'
+import { splitSponsor, type SponsorLine } from './sponsor'
 
 /** What differs between shuls. Names, not ids, so it reads. */
 export const YOUNG_ISRAEL = {
@@ -119,6 +120,18 @@ export function tidyLinks(body: string): { text: string; link?: string } {
 
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 
+/** All a notice says: a sponsorship with a sponsor named keeps the name apart from its text. */
+export const said = (n: Notice) => [text(n.sponsoredBy), text(n.text)].filter(Boolean).join(' ')
+
+const saidBy = (s: SponsorLine) =>
+  s.sponsoredBy ? [s.sponsoredBy, s.dedication].filter(Boolean).join(' ') : s.line
+const shown = (s: SponsorLine) =>
+  s.sponsoredBy ? [s.sponsoredBy, s.dedication].filter(Boolean).join(' / ') : s.line
+const fields = (s: SponsorLine) =>
+  s.sponsoredBy
+    ? { sponsoredBy: s.sponsoredBy, ...(s.dedication && { inHonorOf: s.dedication }) }
+    : { text: s.line }
+
 export function plan(
   bulletin: Bulletin,
   start: Schedule,
@@ -145,21 +158,22 @@ export function plan(
   const ours = (n: Notice) => {
     if (n.origin?.connectionId !== connectionId) return false
     const last = written?.get(n.id)
-    return last === undefined || squash(last) === squash(text(n.text))
+    return last === undefined || squash(last) === squash(said(n))
   }
   /** Notices already spoken for, so two items under one heading don't overwrite each other. */
   const taken = new Set<string>()
 
   for (const raw of bulletin.announcementSponsors) {
-    const body = tidyLinks(raw).text
-    const what = `Announcement sponsor: ${body}`
+    const sponsor = splitSponsor(tidyLinks(raw).text)
+    const body = saidBy(sponsor)
+    const what = `Announcement sponsor: ${shown(sponsor)}`
     const there = notices().find(
       (n) =>
         !taken.has(n.id) &&
         n.kind === 'sponsor' &&
         n.sponsors === 'notices' &&
         n.from === bulletin.from &&
-        overlap(text(n.text), body) >= SAME,
+        overlap(said(n), body) >= SAME,
     )
     if (!there) {
       propose(
@@ -168,21 +182,32 @@ export function plan(
           sponsors: 'notices',
           from: bulletin.from,
           to: bulletin.to,
-          text: body,
+          ...fields(sponsor),
         },
         what,
       )
       continue
     }
     taken.add(there.id)
-    if (ours(there) && squash(text(there.text)) !== squash(body))
-      propose({ op: 'sponsor.update', id: there.id, text: body }, what, out.update)
+    if (ours(there) && squash(said(there)) !== squash(body))
+      propose(
+        {
+          op: 'sponsor.update',
+          id: there.id,
+          sponsoredBy: null,
+          inHonorOf: null,
+          ...fields(sponsor),
+        },
+        what,
+        out.update,
+      )
     else out.already.push(what)
   }
 
   for (const s of bulletin.sponsorships) {
-    const body = tidyLinks(s.text).text
-    const what = `${s.label}: ${body}`
+    const sponsor = splitSponsor(tidyLinks(s.text).text, true)
+    const body = saidBy(sponsor)
+    const what = `${s.label}: ${shown(sponsor)}`
     const name = config.sponsorships[foldName(s.label)]
     const event = schedule.events.find((e) => name && foldName(text(e.name)) === foldName(name))
     if (!event) {
@@ -194,13 +219,17 @@ export function plan(
       (n) => n.kind === 'sponsor' && n.eventId === event.id && n.from === bulletin.shabbos,
     )
     if (!there) {
-      propose({ op: 'sponsor.create', ...target, text: body }, what)
+      propose({ op: 'sponsor.create', ...target, ...fields(sponsor) }, what)
       continue
     }
     const theirs = [text(there.sponsoredBy), text(there.inHonorOf), text(there.text)].join(' ')
-    if (squash(text(there.text)) === squash(body)) out.already.push(what)
+    if (squash(said(there)) === squash(body)) out.already.push(what)
     else if (ours(there))
-      propose({ op: 'sponsor.create', ...target, text: body, replace: true }, what, out.update)
+      propose(
+        { op: 'sponsor.create', ...target, ...fields(sponsor), replace: true },
+        what,
+        out.update,
+      )
     else if (overlap(theirs, body) >= SAME && words(theirs).size > words(body).size / 2)
       out.already.push(what)
     else

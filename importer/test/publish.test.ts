@@ -102,6 +102,55 @@ describe('publishing a bulletin', () => {
     expect(JSON.stringify(now().notices)).toContain('Gimmels')
   })
 
+  it('keeps the sponsor apart from the dedication', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    const line = 'Sponsored by the Alephs in honor of a bat mitzvah.'
+    await publish(api, bulletin('x', line), kept)
+    const sponsors = () => now().notices.filter((n) => n.kind === 'sponsor')
+    expect(sponsors()).toEqual([
+      expect.objectContaining({
+        sponsoredBy: { en: 'The Beises' },
+        inHonorOf: { en: 'Upon a new home.' },
+      }),
+      expect.objectContaining({
+        sponsoredBy: { en: 'the Alephs' },
+        inHonorOf: { en: 'In honor of a bat mitzvah.' },
+      }),
+    ])
+    const again = await publish(api, bulletin('x', line), kept)
+    expect([again.added, again.updated, again.skipped]).toEqual([[], [], []])
+    // A dedication that is dropped, and an announcement sponsor whose wording changes.
+    const next = { ...bulletin('x', 'Sponsored by the Alephs.') }
+    next.announcementSponsors = ['The Beises upon a lovely new home.']
+    expect((await publish(api, next, kept)).updated).toHaveLength(2)
+    expect(sponsors()[0].inHonorOf).toEqual({ en: 'Upon a lovely new home.' })
+    expect(sponsors()[1].inHonorOf).toBeUndefined()
+  })
+
+  it('leaves a sponsor whose name was corrected by hand alone', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    await publish(api, bulletin('x'), kept)
+    now().notices.find((n) => n.eventId === 'kiddush')!.sponsoredBy = { en: 'the Daleds' }
+    const out = await publish(api, bulletin('x', 'Sponsored by the Gimmels.'), kept)
+    expect(out.updated).toEqual([])
+    expect(out.skipped.join()).toContain('the Daleds')
+  })
+
+  it('parts a line an earlier version put up whole', async () => {
+    const { api, now } = fake()
+    const kept = memory()
+    await publish(api, bulletin('x'), kept)
+    const old = now().notices.find((n) => n.sponsors === 'notices')!
+    delete old.sponsoredBy
+    delete old.inHonorOf
+    old.text = { en: 'The Beises upon a new home.' }
+    kept.written[old.id] = old.text.en
+    expect((await publish(api, bulletin('x'), kept)).updated).toHaveLength(1)
+    expect(now().notices.find((n) => n.id === old.id)!.sponsoredBy).toEqual({ en: 'The Beises' })
+  })
+
   it('leaves a notice edited by hand alone, and says so', async () => {
     const { api, now } = fake()
     const kept = memory()

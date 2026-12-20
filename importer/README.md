@@ -6,6 +6,9 @@ through the engine's operations (`plan.ts`).
 
 Real bulletins hold people's names: keep them out of the repo.
 
+A sponsorship is parted into who and why (`sponsor.ts`) at the first words that open a dedication ("to commemorate",
+"in honor of", "upon"). A line it can't part safely, such as one naming two sponsors with "and by", goes up as written.
+
 ## Dry run
 
 ```

@@ -276,15 +276,11 @@ export function ShiurimPanel({ days, minutes }: PanelProps) {
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={{ marginBottom: 40, gap: 18 }}>
-      <Words size={34} serif>
-        {title}
-      </Words>
-      {children}
-    </View>
-  )
+/** One thing on the announcements: a heading, or an item under it. The Shabbos pages break between these. */
+export interface NewsBlock {
+  key: string
+  heading?: boolean
+  node: React.ReactNode
 }
 
 function Code({ url, size }: { url: string; size: number }) {
@@ -296,7 +292,7 @@ function Code({ url, size }: { url: string; size: number }) {
 }
 
 /** `under`: the heading it's listed below; a notice titled the same ("Mazal Tov") doesn't say it twice. */
-function NoticeItem({ notice, under }: { notice: Notice; under: string }) {
+function NoticeItem({ notice, under, codes }: { notice: Notice; under: string; codes: boolean }) {
   const t = useT()
   const ground = useGround()
   const url = notice.links?.[0]?.url ?? notice.link
@@ -313,7 +309,7 @@ function NoticeItem({ notice, under }: { notice: Notice; under: string }) {
           </Words>
         )}
       </View>
-      {!!url && (
+      {codes && !!url && (
         <View style={{ width: 132, alignItems: 'center', gap: 4 }}>
           <Code url={url} size={132} />
           {!!what && (
@@ -336,15 +332,17 @@ export function useSponsorLines() {
       : { name: t.text(n.text), why: undefined }
 }
 
-export function NewsPanel({
-  schedule,
-  days,
-  links,
-  show,
-}: PanelProps & {
-  links: NoticeLink[]
-  show: (block: 'notices' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim') => boolean
-}) {
+export type ShowBlock = (
+  block: 'notices' | 'yahrzeits' | 'birthdays' | 'anniversaries' | 'cholim',
+) => boolean
+
+/** Everything announced on `today`, in order. `codes` = with the notices' QR codes. */
+export function useNews(
+  schedule: Schedule,
+  days: DaySchedule[],
+  show: ShowBlock,
+  codes: boolean,
+): NewsBlock[] {
   const t = useT()
   const ground = useGround()
   const sponsorLines = useSponsorLines()
@@ -394,73 +392,108 @@ export function NewsPanel({
       : []),
   ].filter((l) => l.items.length)
   const cholim = show('cholim') ? (schedule.cholim ?? []) : []
+  const section = (title: string, items: NewsBlock[]): NewsBlock[] =>
+    items.length
+      ? [
+          {
+            key: `heading:${title}`,
+            heading: true,
+            node: (
+              <Words size={34} serif style={{ paddingTop: 22, paddingBottom: 12 }}>
+                {title}
+              </Words>
+            ),
+          },
+          ...items,
+        ]
+      : []
+  const entry = (key: string, name: string, under?: string): NewsBlock => ({
+    key,
+    node: (
+      <View style={{ paddingBottom: 18 }}>
+        <Words size={26}>{name}</Words>
+        {!!under && (
+          <Words size={22} color={ground.soft}>
+            {under}
+          </Words>
+        )}
+      </View>
+    ),
+  })
   const items = (title: string, list: Notice[]) =>
-    list.length > 0 && (
-      <Section key={title} title={title}>
-        {list.map((n) => (
-          <NoticeItem key={n.id} notice={n} under={title} />
-        ))}
-      </Section>
+    section(
+      title,
+      list.map((n) => ({
+        key: n.id,
+        node: (
+          <View style={{ paddingBottom: 20 }}>
+            <NoticeItem notice={n} under={title} codes={codes} />
+          </View>
+        ),
+      })),
     )
   const sponsorList = (title: string, list: Notice[]) =>
-    list.length > 0 && (
-      <Section key={title} title={title}>
-        {list.map((n) => {
-          const { name, why } = sponsorLines(n)
-          return (
-            <View key={n.id}>
-              <Words size={26}>{name}</Words>
-              {!!why && (
-                <Words size={22} color={ground.soft}>
-                  {why}
-                </Words>
-              )}
-            </View>
-          )
-        })}
-      </Section>
+    section(
+      title,
+      list.map((n) => {
+        const { name, why } = sponsorLines(n)
+        return entry(n.id, name, why)
+      }),
     )
-  const empty = !notices.length && !lists.length && !cholim.length
+  const pairs = cholim.filter((_, i) => i % 2 === 0).map((c, i) => [c, cholim[i * 2 + 1]] as const)
+  return [
+    ...groups.flatMap((g) => sponsorList(g.title, g.sponsors)),
+    ...sponsorList(t.s.sponsorships, loose),
+    ...items(t.noticeKind('simcha'), of('simcha')),
+    ...items(t.noticeKind('condolence'), of('condolence')),
+    ...items(t.s.announcements, unfiled),
+    ...filed.flatMap(({ c, items: list }) => items(t.text(c.name), list)),
+    ...lists.flatMap((l) => {
+      const heading = rememberedHeading(t, l)
+      return section(
+        t.nameRtl && heading.he ? heading.he : heading.en,
+        l.items.map((e) => entry(e.key, t.yahrzeitNames(e.person, l.names).join(', '), e.when(t))),
+      )
+    }),
+    ...section(
+      t.s.refuahShleimah,
+      pairs.map(([a, b]) => ({
+        key: a.id,
+        node: (
+          <View style={{ flexDirection: 'row', gap: 16, paddingBottom: 10 }}>
+            <Words size={24} style={{ flex: 1 }}>
+              {t.choleh(a)}
+            </Words>
+            <Words size={24} style={{ flex: 1 }}>
+              {b ? t.choleh(b) : ''}
+            </Words>
+          </View>
+        ),
+      })),
+    ),
+  ]
+}
+
+export function NewsPanel({
+  schedule,
+  days,
+  links,
+  show,
+}: PanelProps & { links: NoticeLink[]; show: ShowBlock }) {
+  const t = useT()
+  const ground = useGround()
+  const blocks = useNews(schedule, days, show, true)
   return (
-    <View style={{ flex: 1, paddingTop: PAD_TOP }}>
+    <View style={{ flex: 1, paddingTop: PAD_TOP - 22 }}>
       <Scroller label={words(t.lang).news}>
-        {empty && (
-          <Words size={27} color={ground.soft}>
+        {blocks.length === 0 && (
+          <Words size={27} color={ground.soft} style={{ paddingTop: 22 }}>
             {words(t.lang).noNews}
           </Words>
         )}
-        {groups.map((g) => sponsorList(g.title, g.sponsors))}
-        {sponsorList(t.s.sponsorships, loose)}
-        {items(t.noticeKind('simcha'), of('simcha'))}
-        {items(t.noticeKind('condolence'), of('condolence'))}
-        {items(t.s.announcements, unfiled)}
-        {filed.map(({ c, items: list }) => items(t.text(c.name), list))}
-        {lists.map((l) => {
-          const heading = rememberedHeading(t, l)
-          return (
-            <Section key={l.key} title={t.nameRtl && heading.he ? heading.he : heading.en}>
-              {l.items.map((e) => (
-                <View key={e.key}>
-                  <Words size={26}>{t.yahrzeitNames(e.person, l.names).join(', ')}</Words>
-                  <Words size={22} color={ground.soft}>
-                    {e.when(t)}
-                  </Words>
-                </View>
-              ))}
-            </Section>
-          )
-        })}
-        {cholim.length > 0 && (
-          <Section title={t.s.refuahShleimah}>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 }}>
-              {cholim.map((c) => (
-                <Words key={c.id} size={24} style={{ width: '50%', paddingRight: 16 }}>
-                  {t.choleh(c)}
-                </Words>
-              ))}
-            </View>
-          </Section>
-        )}
+        {blocks.map((b) => (
+          <React.Fragment key={b.key}>{b.node}</React.Fragment>
+        ))}
       </Scroller>
       {links.length > 0 && (
         <View

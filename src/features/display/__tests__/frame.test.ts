@@ -3,6 +3,7 @@ import { Calendar, starterSchedule, type DateString } from '@beitecha/engine'
 import { holyDay, isLocked, LOCK_MARGIN } from '../frame/lock'
 import { bodyAt, moonPath, skyAt, starlight } from '../frame/solar'
 import { isPast, rowStates, type Row } from '../frame/parts'
+import { pageAt } from '../frame/turns'
 import { pretendTime } from '../frame/pretend'
 
 const location = {
@@ -106,4 +107,15 @@ describe('rows', () => {
 it('reads a pretend time from the address', () => {
   expect(pretendTime('?at=2026-12-25T16:30')).toEqual({ today: '2026-12-25', minutes: h(16, 30) })
   expect(pretendTime('')).toBeUndefined()
+})
+
+it('comes back to the schedule after every page of announcements', () => {
+  const said = (schedule: number, news: number, steps: number) =>
+    Array.from({ length: steps }, (_, i) => {
+      const { news: n, page } = pageAt(i, schedule, news)
+      return `${n ? 'n' : 's'}${page}`
+    }).join(' ')
+  expect(said(1, 2, 5)).toBe('s0 n0 s0 n1 s0')
+  expect(said(2, 2, 7)).toBe('s0 s1 n0 s0 s1 n1 s0')
+  expect(said(1, 0, 2)).toBe('s0 s0')
 })

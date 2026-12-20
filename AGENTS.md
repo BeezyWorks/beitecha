@@ -169,7 +169,8 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   dotted on its path, and at night the moon has the Hebrew date's shape. Four tabs (luach, tefila, shiurim, announcements
   with `links` as QR codes) raise the ground over it and close after a minute. **No touch on Shabbos or Yom Tov**
   (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
-  (`location.israel`); meanwhile it lists the day's times, hides the QR codes, and ignores new data, settings and code.
+  (`location.israel`); meanwhile it turns by itself between the day's one schedule
+  (minyanim and shiurim together, zmanim underneath) and pages of announcements (`HolyPages.tsx`), hides the QR codes, and ignores new data, settings and code.
   Its clock is corrected by the server's `Date` header (`useTrueClock`: a frame forgets the time in a power cut) and shows
   no times rather than wrong ones. `?at=2026-12-25T16:30` pretends a time. Its look is its own (`look.ts`), the one
   place besides the listed components with raw colors. The admin's preview draws the same `Frame` from the draft.

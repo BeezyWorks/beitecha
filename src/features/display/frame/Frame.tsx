@@ -1,6 +1,5 @@
 import {
   zmanimList,
-  type DateString,
   type DaySchedule,
   type DisplayBlock,
   type DisplaySetup,
@@ -13,9 +12,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
-import { shabbosGroups } from '@/features/luach/shabbosGroups'
 import { blockOn, holy } from '../setup'
-import { holyDay, isLocked } from './lock'
+import { HolyPages } from './HolyPages'
+import { isLocked } from './lock'
 import { eased, GROUND, SIDE, TABS_H, web, WIDTH, type Ground } from './look'
 import {
   LuachPanel,
@@ -188,12 +187,12 @@ export function Frame({ schedule, setup, days, minutes, height, initialTab }: Fr
               {open === 'news' && <NewsPanel {...panel} links={links} show={show} />}
             </View>
           ) : locked ? (
-            <HolyDay
+            <HolyPages
               days={days}
               schedule={schedule}
               minutes={minutes}
               height={height - homeSky}
-              notices={show('notices') ? today.notices : []}
+              show={show}
             />
           ) : (
             <Home
@@ -471,120 +470,6 @@ function Ticker({ item, shown }: NonNullable<ReturnType<typeof useTicker>>) {
       <Words size={22} color={ground.soft} lines={2}>
         {item.text}
       </Words>
-    </View>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// On the ground, on Shabbos and Yom Tov
-
-/** On Shabbos, what began this many minutes ago leaves the list. */
-const OVER = 90
-
-/** The day's whole list in time order, its rows as tall as the room allows. What's over steps back, what's next glows. */
-function HolyDay({
-  days,
-  schedule,
-  minutes,
-  height,
-  notices,
-}: {
-  days: DaySchedule[]
-  schedule: Schedule
-  minutes: Minutes
-  height: number
-  notices: Notice[]
-}) {
-  const t = useT()
-  const ground = useGround()
-  const w = words(t.lang)
-  const rowsOf = useRows()
-  const ticker = useTicker(notices)
-  const now: DateString = days[1].date
-  const span = holyDay(days, minutes)
-  if (!span) return null
-  const { before, day } = span
-  const zman = (d: DaySchedule, id: 'candleLighting' | 'havdalah') =>
-    d.zmanim[id] === undefined ? [] : [{ id, name: { en: id }, minutes: d.zmanim[id]! }]
-  const after = days[days.indexOf(day) + 1]
-  // A weekday Yom Tov goes by its name; Shabbos by its own.
-  const holidayTitle =
-    day.weekday !== 6 && day.holidays[0] ? t.text(day.holidays[0]) : t.dayTitle(day)
-  const groups = shabbosGroups(before, day, {
-    // The second night's candles wait for tzeis, so only an ordinary erev has a time of its own.
-    friday: holy(before) && day.weekday !== 6 ? [] : zman(before, 'candleLighting'),
-    shabbos: [
-      ...(schedule.settings.print?.shabbosZmanim?.shabbos ?? [])
-        .filter((id) => id !== 'havdalah' && id !== 'candleLighting')
-        .flatMap((id) =>
-          day.zmanim[id] === undefined
-            ? []
-            : [{ id, name: day.zmanNames?.[id] ?? { en: id }, minutes: day.zmanim[id]! }],
-        ),
-      ...(holy(after) ? [] : zman(day, 'havdalah')),
-    ].sort((a, b) => a.minutes - b.minutes),
-  })
-    // Last night's minyanim give their room to today's.
-    .filter((g) => g.key !== 'friday' || g.day.date === now)
-    .map((g) => ({
-      key: g.key,
-      date: g.day.date,
-      title:
-        g.key === 'friday'
-          ? t.weekday(g.day.weekday)
-          : g.key === 'morning'
-            ? holidayTitle
-            : w.afternoon,
-      rows: g.rows
-        .map((r) =>
-          r.type === 'event'
-            ? rowsOf.event(r.event)
-            : rowsOf.zman(r.zman.id, r.zman.minutes, day.zmanNames?.[r.zman.id]),
-        )
-        // Long over: what's still to come grows into its place.
-        .filter((r) => g.day.date !== now || !isPast(r, minutes, OVER)),
-    }))
-    .filter((g) => g.rows.length > 0)
-  const all = groups.flatMap((g) => g.rows.map((row) => ({ row, date: g.date })))
-  const states = new Map(
-    [now, day.date].flatMap((date) => {
-      const rows = all.filter((x) => x.date === date).map((x) => x.row)
-      const s = rowStates(rows, date === now ? minutes : null)
-      return rows.map((r, i) => [`${date}:${r.key}`, s[i]] as const)
-    }),
-  )
-  // A heading takes a little more than a row.
-  const unitIn = (room: number) => Math.min(76, room / (all.length + groups.length * 1.15))
-  const full = height - 24 - 20
-  const withTicker = unitIn(full - TICKER_H + 20)
-  // A full day needs the sponsors' line for its times.
-  const sponsors = withTicker >= 42 ? ticker : undefined
-  const unit = sponsors ? withTicker : unitIn(full)
-  const size = Math.min(32, unit * 0.62)
-  return (
-    <View style={{ height, paddingTop: 24, paddingHorizontal: SIDE, overflow: 'hidden' }}>
-      {groups.map((g) => (
-        <View key={g.key}>
-          <View style={{ height: unit * 1.15, justifyContent: 'flex-end' }}>
-            <Words size={Math.min(34, unit * 0.66)} serif color={ground.soft} lines={1}>
-              {g.title}
-            </Words>
-          </View>
-          {g.rows.map((row, i) => (
-            <TimeRow
-              key={row.key}
-              // One line each when they're many: a detail would push the last ones off.
-              row={unit < 72 ? { ...row, detail: undefined } : row}
-              size={size}
-              height={unit}
-              fixed
-              state={states.get(`${g.date}:${row.key}`)}
-              last={i === g.rows.length - 1}
-            />
-          ))}
-        </View>
-      ))}
-      {sponsors && <Ticker {...sponsors} />}
     </View>
   )
 }

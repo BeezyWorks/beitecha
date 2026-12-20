@@ -154,7 +154,7 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   display's notice rotation, the bulletin and the Siddur like yahrzeits (their own display blocks and print
   toggles, `days` ahead, a title). The admin has a tab for each, with the same CSV/JSON import, AI prompt and export
   (`aiOccasions.ts`; `show_as` column).
-- **Ask the rav** (the admin's tab; `/<slug>/rabbi#<token>`, `features/rabbi/`, `worker/rav.ts`): a gabbai sends the rav
+- **Ask the rav** (a "Set up with your rav" card at the top of the admin's Zmanim page; `/<slug>/rabbi#<token>`, `features/rabbi/`, `worker/rav.ts`): a gabbai sends the rav
   a link and he taps through zmanim and minyan times, with no account or key. The token (one per shul, 60 days) can only
   leave answers; the gabbai reads them, puts them into the draft and saves. Unanswered means unchanged: never default a
   halachic choice. The rav never sees technical words, forms or keys.

@@ -17,6 +17,7 @@ final class AdbPanel {
   private static final int OPEN_MS = 30 * 60_000;
   private static int misses;
   private static long blockedUntil;
+  private boolean open;
 
   private final Activity activity;
   private final Handler handler = new Handler();
@@ -26,21 +27,43 @@ final class AdbPanel {
     this.activity = activity;
   }
 
+  /** Closed to the local network. With remote access on, ADB stays listening, for Tailscale only. */
   void off() {
     handler.removeCallbacks(expire);
-    port("0");
+    open = false;
+    apply();
   }
 
   private void on() {
     handler.removeCallbacks(expire);
     handler.postDelayed(expire, OPEN_MS);
-    port("5555");
+    open = true;
+    apply();
   }
 
-  /** Restarts adbd only when the port has to change. */
-  private void port(String want) {
-    Root.run("now=$(getprop service.adb.tcp.port); case \"$now\" in ''|-1) now=0;; esac; "
-        + "[ \"$now\" = " + want + " ] || { setprop service.adb.tcp.port " + want + "; setprop ctl.restart adbd; }");
+  /**
+   * Safe to call again and again. The firewall goes up before the port is opened, and if it can't
+   * be put up the port stays shut.
+   */
+  void apply() {
+    boolean remote = Kiosk.prefs(activity).getBoolean("remote", false);
+    StringBuilder script = new StringBuilder();
+    for (String tables : new String[] {"iptables", "ip6tables"}) {
+      String t = tables + " -w ";
+      script.append(t).append("-N kiosk_adb 2>/dev/null; ")
+          .append(t).append("-C INPUT -p tcp --dport 5555 -j kiosk_adb 2>/dev/null || ")
+          .append(t).append("-I INPUT -p tcp --dport 5555 -j kiosk_adb || exit 1; ")
+          .append(t).append("-F kiosk_adb; ");
+      if (!open)
+        script.append(t).append("-A kiosk_adb -i tun0 -j RETURN && ")
+            .append(t).append("-A kiosk_adb -i lo -j RETURN && ")
+            .append(t).append("-A kiosk_adb -j DROP || exit 1; ");
+    }
+    String want = open || remote ? "5555" : "0";
+    script.append("now=$(getprop service.adb.tcp.port); case \"$now\" in ''|-1) now=0;; esac; ")
+        .append("[ \"$now\" = ").append(want).append(" ] || { setprop service.adb.tcp.port ").append(want)
+        .append("; setprop ctl.restart adbd; }");
+    Root.run(script.toString());
   }
 
   void show() {
@@ -49,7 +72,7 @@ final class AdbPanel {
     pin.setHint("Password");
     AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
         .setTitle("ADB over Wi-Fi")
-        .setMessage("It switches itself off after 30 minutes.\n\n" + address())
+        .setMessage("Opens it to this Wi-Fi for 30 minutes.\n\n" + address())
         .setView(pin)
         .setPositiveButton("Turn on", (d, w) -> submit(pin.getText().toString()))
         .setNeutralButton("Turn off", (d, w) -> {

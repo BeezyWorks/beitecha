@@ -45,6 +45,7 @@ public class Kiosk extends Activity {
     public void run() {
       lock(prefs(Kiosk.this).getBoolean("lock", false));
       turnUpright();
+      adb.apply();
       checks.postDelayed(this, CHECK_MS);
     }
   };
@@ -123,6 +124,7 @@ public class Kiosk extends Activity {
       web.loadUrl(url);
     }
     lock(prefs.getBoolean("lock", false));
+    adb.apply();
   }
 
   /**

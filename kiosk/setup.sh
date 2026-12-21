@@ -32,11 +32,12 @@ case "$1" in
     ;;
   unlock) send lock no; adb shell pm enable net.frameo.frame ;;
   pin) send pin "$2" ;;
+  remote) send remote "$2" ;;
   remove)
     send lock no
     adb shell dpm remove-active-admin "$PKG/.Admin"
     adb uninstall "$PKG"
     adb shell pm enable net.frameo.frame
     ;;
-  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remove"; exit 1 ;;
+  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remote yes|no | remove"; exit 1 ;;
 esac

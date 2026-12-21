@@ -24,6 +24,11 @@ Hold the top right corner for 3 seconds, enter the password (4135), "Turn on", t
 Off again after 30 minutes. Nothing happens on Shabbos or Yom Tov (the app asks the page whether it takes touch).
 The frame checks ADB keys, so allow a new computer over USB first.
 
+## Remote access
+
+`kiosk/setup.sh remote yes` leaves ADB listening, with a firewall that answers only over Tailscale (`tun0`). The
+corner button still opens it to the local Wi-Fi for 30 minutes.
+
 ## What the firmware needs (Frameo, Rockchip, Android 8.1, first set up 2026-12-21)
 
 - A leftover `com.zeasn.frame` entry is written back into `/data/system/device_policies.xml` at every boot, so our
@@ -31,5 +36,6 @@ The frame checks ADB keys, so allow a new computer over USB first.
 - After a boot the screen stays landscape whatever is asked, until the rotation setting changes: the app changes it.
 - Frameo is disabled (not removed) while locked, so ours is the only home app.
 - The app is the device owner and `testOnly`, so `adb shell dpm remove-active-admin` can always take it back.
-- `com.adups.fota` (the maker's over-the-air updater) is still enabled. An update could undo all this.
+- `com.adups.fota` (the maker's over-the-air updater) could undo all this, so disable it:
+  `adb shell pm disable-user --user 0 com.adups.fota`.
 - Signed with `~/.android/debug.keystore` of the computer that installed it; an update needs the same key.

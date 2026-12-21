@@ -53,3 +53,4 @@ scripts/.cache
 .wrangler/
 .dev.vars
 __pycache__/
+/kiosk/build/

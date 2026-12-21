@@ -1,0 +1,35 @@
+# The touch frame's kiosk app
+
+Turns a Frameo picture frame into a shul's touch frame display (`/<slug>/display/<id>`): full screen, upright,
+locked, back by itself after a restart. Built with the Android command line tools alone.
+
+## Setting up a frame
+
+1. In the admin (or over MCP), add a display with `kind: 'frame'`.
+2. On the frame: Settings → About → turn on **Beta Program**, then **ADB Access**. Plug it into the computer and
+   allow this computer.
+3. ```
+   kiosk/setup.sh install
+   kiosk/setup.sh wifi "network" "password"     # once per network; it joins whichever is in range
+   kiosk/setup.sh url https://beitecha.baderech.app/<slug>/display/<id>
+   kiosk/setup.sh lock
+   ```
+
+`flip yes` if it hangs the other way up. `pin 1234` changes the ADB password. `unlock` gives Frameo back beside it;
+`remove` uninstalls and restores Frameo.
+
+## ADB over Wi-Fi
+
+Hold the top right corner for 3 seconds, enter the password (4135), "Turn on", then `adb connect <address>:5555`.
+Off again after 30 minutes. Nothing happens on Shabbos or Yom Tov (the app asks the page whether it takes touch).
+The frame checks ADB keys, so allow a new computer over USB first.
+
+## What the firmware needs (Frameo, Rockchip, Android 8.1, first set up 2026-12-21)
+
+- A leftover `com.zeasn.frame` entry is written back into `/data/system/device_policies.xml` at every boot, so our
+  device admin is forgotten. The app re-adds itself with `su` (which answers any app on this firmware) and then locks.
+- After a boot the screen stays landscape whatever is asked, until the rotation setting changes: the app changes it.
+- Frameo is disabled (not removed) while locked, so ours is the only home app.
+- The app is the device owner and `testOnly`, so `adb shell dpm remove-active-admin` can always take it back.
+- `com.adups.fota` (the maker's over-the-air updater) is still enabled. An update could undo all this.
+- Signed with `~/.android/debug.keystore` of the computer that installed it; an update needs the same key.

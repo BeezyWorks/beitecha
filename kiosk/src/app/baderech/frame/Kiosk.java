@@ -12,14 +12,18 @@ import android.content.pm.ActivityInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
+import java.io.ByteArrayInputStream;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ServiceWorkerClient;
+import android.webkit.ServiceWorkerController;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -46,6 +50,7 @@ public class Kiosk extends Activity {
       lock(prefs(Kiosk.this).getBoolean("lock", false));
       turnUpright();
       adb.apply();
+      firewall();
       checks.postDelayed(this, CHECK_MS);
     }
   };
@@ -88,6 +93,11 @@ public class Kiosk extends Activity {
       }
 
       @Override
+      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+        return refuse(request);
+      }
+
+      @Override
       public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         if (!request.isForMainFrame()) return;
         handler.removeCallbacksAndMessages(null);
@@ -101,6 +111,13 @@ public class Kiosk extends Activity {
         start();
         apply();
         return true;
+      }
+    });
+    // The service worker fetches by itself, past the client above.
+    ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient() {
+      @Override
+      public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+        return refuse(request);
       }
     });
     setContentView(web);
@@ -125,6 +142,7 @@ public class Kiosk extends Activity {
     }
     lock(prefs.getBoolean("lock", false));
     adb.apply();
+    firewall();
   }
 
   /**
@@ -136,6 +154,20 @@ public class Kiosk extends Activity {
     if (getWindowManager().getDefaultDisplay().getRotation() == wanted) return;
     Root.run("settings put system accelerometer_rotation 0; settings put system user_rotation 0; sleep 1; "
         + "settings put system user_rotation " + wanted);
+  }
+
+  private void firewall() {
+    Firewall.apply(this, prefs(this).getBoolean("firewall", false));
+  }
+
+  /** The page gets its own site and nothing else; null lets the request through. */
+  private WebResourceResponse refuse(WebResourceRequest request) {
+    Uri url = request.getUrl();
+    String scheme = url.getScheme();
+    if (!"http".equals(scheme) && !"https".equals(scheme)) return null;
+    if (loaded != null && "https".equals(scheme) && url.getHost().equals(Uri.parse(loaded).getHost())) return null;
+    Log.i("BeitechaFrame", "refused " + url.getHost());
+    return new WebResourceResponse("text/plain", "utf-8", 403, "Refused", null, new ByteArrayInputStream(new byte[0]));
   }
 
   /** As device owner: home for good, no status bar, no way out. */

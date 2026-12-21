@@ -32,13 +32,20 @@ case "$1" in
     ;;
   unlock) send lock no; adb shell pm enable net.frameo.frame ;;
   pin) send pin "$2" ;;
+  firewall)
+    send firewall "$2"
+    # Android's "is there internet" probe would be dropped; don't ask, so Wi-Fi isn't marked broken.
+    if [ "$2" = yes ]; then adb shell settings put global captive_portal_mode 0
+    else adb shell settings delete global captive_portal_mode >/dev/null; fi
+    ;;
   # ADB restarts when this changes: wait for it, so that whatever comes next finds the frame.
   remote) send remote "$2"; sleep 5; adb wait-for-device ;;
   remove)
+    send firewall no
     send lock no
     adb shell dpm remove-active-admin "$PKG/.Admin"
     adb uninstall "$PKG"
     adb shell pm enable net.frameo.frame
     ;;
-  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remote yes|no | remove"; exit 1 ;;
+  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remote yes|no | firewall yes|no | remove"; exit 1 ;;
 esac

@@ -35,6 +35,13 @@ DNS", and `adb shell settings put secure always_on_vpn_app com.tailscale.ipn` so
 (`unlock` the kiosk while doing this). The first frame is `frame` on the tailnet: `adb connect frame:5555`, from a
 computer whose ADB key the frame already accepted over USB.
 
+## Firewall
+
+`kiosk/setup.sh firewall yes`: only this app (https, not the local network), Tailscale and Android's names, clock
+and address may start a connection; replies always go out. The page itself may load only from its own host. The
+rules come back with the app after each restart. Anything with root can remove them, and this firmware's `su`
+answers any app: to guarantee the separation, put the frame on a network apart from the shul's computers.
+
 ## What the firmware needs (Frameo, Rockchip, Android 8.1, first set up 2026-12-21)
 
 - A leftover `com.zeasn.frame` entry is written back into `/data/system/device_policies.xml` at every boot, so our

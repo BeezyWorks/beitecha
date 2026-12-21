@@ -17,6 +17,7 @@ public class Setup extends BroadcastReceiver {
     if (intent.hasExtra("flip")) prefs.putBoolean("flip", intent.getStringExtra("flip").equals("yes"));
     if (intent.hasExtra("lock")) prefs.putBoolean("lock", intent.getStringExtra("lock").equals("yes"));
     if (intent.hasExtra("remote")) prefs.putBoolean("remote", intent.getStringExtra("remote").equals("yes"));
+    if (intent.hasExtra("firewall")) prefs.putBoolean("firewall", intent.getStringExtra("firewall").equals("yes"));
     if (intent.hasExtra("pin")) prefs.putString("pin", intent.getStringExtra("pin"));
     prefs.commit();
     if (intent.hasExtra("ssid")) addNetwork(context, intent.getStringExtra("ssid"), intent.getStringExtra("password"));

@@ -55,7 +55,7 @@ final class AdbPanel {
           .append(t).append("-I INPUT -p tcp --dport 5555 -j kiosk_adb || exit 1; ")
           .append(t).append("-F kiosk_adb; ");
       if (!open)
-        script.append(t).append("-A kiosk_adb -i tun0 -j RETURN && ")
+        script.append(t).append("-A kiosk_adb -i tun+ -j RETURN && ")
             .append(t).append("-A kiosk_adb -i lo -j RETURN && ")
             .append(t).append("-A kiosk_adb -j DROP || exit 1; ");
     }

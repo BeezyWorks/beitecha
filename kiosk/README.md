@@ -26,8 +26,14 @@ The frame checks ADB keys, so allow a new computer over USB first.
 
 ## Remote access
 
-`kiosk/setup.sh remote yes` leaves ADB listening, with a firewall that answers only over Tailscale (`tun0`). The
+`kiosk/setup.sh remote yes` leaves ADB listening, with a firewall that answers only over Tailscale (`tun+`). The
 corner button still opens it to the local Wi-Fi for 30 minutes.
+
+Set up Tailscale first: install the APK from pkgs.tailscale.com, sign in with a one-time auth key tagged `tag:kiosk`
+(Accounts → ⋮ → Use an auth key; the tailnet policy lets that tag start no connections), turn off "Use Tailscale
+DNS", and `adb shell settings put secure always_on_vpn_app com.tailscale.ipn` so it reconnects after a restart
+(`unlock` the kiosk while doing this). The first frame is `frame` on the tailnet: `adb connect frame:5555`, from a
+computer whose ADB key the frame already accepted over USB.
 
 ## What the firmware needs (Frameo, Rockchip, Android 8.1, first set up 2026-12-21)
 

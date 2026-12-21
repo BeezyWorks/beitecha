@@ -32,7 +32,8 @@ case "$1" in
     ;;
   unlock) send lock no; adb shell pm enable net.frameo.frame ;;
   pin) send pin "$2" ;;
-  remote) send remote "$2" ;;
+  # ADB restarts when this changes: wait for it, so that whatever comes next finds the frame.
+  remote) send remote "$2"; sleep 5; adb wait-for-device ;;
   remove)
     send lock no
     adb shell dpm remove-active-admin "$PKG/.Admin"

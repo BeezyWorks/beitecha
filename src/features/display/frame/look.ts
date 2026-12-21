@@ -45,9 +45,9 @@ export const FACE_BOLD = FontFamily.FrankRuhlLibreBold
 export const WIDTH = 800
 export const SIDE = 48
 export const TABS_H = 168
-/** The dial's place when it has the screen, and the header it shrinks into. */
+/** The dial's place when it has the screen; and the header of an open page, which has no dial. */
 export const DIAL = { cx: 400, cy: 384, r: 272, height: 744 }
-export const HEADER_H = 212
+export const HEADER_H = 168
 /** On Shabbos: the dial beside the time, then the pinned times, above the pages. */
 export const HOLY_H = 344
 export const PINNED_H = 124

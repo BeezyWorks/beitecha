@@ -171,7 +171,10 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   picture frame) at the same `/<slug>/display/<id>`, always `WIDTH` across and as tall as the screen's shape. The day is a
   dial (`Dial.tsx`): midnight at the bottom, lit from netz to shkia, notched at the zmanim named around it, the sun or the
   moon (the Hebrew date's shape) where it is now, and a line to the next minyan. Four keys (luach, tefila, shiurim,
-  announcements with `links` as QR codes) open a page, the dial moving into the corner, and close after a minute. **No touch on Shabbos or Yom Tov**
+  announcements with `links` as QR codes) open a page under the clock and a Home key (no dial), and close after a minute. A tapped
+  key lights before the page is drawn (`Key.tsx`; the frame is slow, so every key is one). The day keys are a Sunday-first week,
+  Sunday on the far left in either language, with an arrow to the next. What changes in davening is Hebrew chips. Announcements
+  have this week's yahrzeits (Sunday to Shabbos, not `yahrzeits.days`), a small heading for each day. **No touch on Shabbos or Yom Tov**
   (`lock.ts`): from 5 minutes before candle lighting to Havdalah, back-to-back days as one, on the shul's own schedule
   (`location.israel`); meanwhile it turns by itself between the day's one schedule
   (minyanim and shiurim together, what's over dimmed, on as many pages as it needs) and pages of announcements (`HolyPages.tsx`)

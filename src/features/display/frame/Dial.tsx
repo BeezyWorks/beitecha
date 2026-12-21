@@ -24,9 +24,9 @@ function dayColor(at: number) {
 /**
  * The day as a ring: midnight at the bottom, lit from netz to shkia, notched at the zmanim named
  * around it, and the sun (by night the moon, as it is that Hebrew date) where it is now. A bright line runs from now to the next minyan. With
- * `small` the writing around it goes, for the corner of a page.
+ * `small` the writing around it goes, to sit beside the time.
  */
-export function Dial({
+export const Dial = React.memo(function Dial({
   day,
   minutes,
   hebrewDay,
@@ -238,23 +238,31 @@ export function Dial({
         })}
     </Svg>
   )
-}
+})
 
 const center = (m: Minutes, radius: number) => {
   const p = onDial(m, cx, cy, radius)
   return { cx: p.x, cy: p.y }
 }
 
-export type DialSize = 'full' | 'holy' | 'corner'
+export type DialSize = 'full' | 'holy'
 
 /** Where the dial's center goes, and how small it gets. */
 const PLACE: Record<DialSize, { x: number; y: number; scale: number }> = {
   full: { x: cx, y: cy, scale: 1 },
   holy: { x: 196, y: 174, scale: 0.53 },
-  corner: { x: 124, y: 108, scale: 0.29 },
 }
 
-export function DialPlace({ size, children }: { size: DialSize; children: React.ReactNode }) {
+export function DialPlace({
+  size,
+  hidden,
+  children,
+}: {
+  size: DialSize
+  /** A page has the screen. */
+  hidden: boolean
+  children: React.ReactNode
+}) {
   const { x, y, scale } = PLACE[size]
   return (
     <View
@@ -270,6 +278,7 @@ export function DialPlace({ size, children }: { size: DialSize; children: React.
           transform: [{ translateX: x - cx * scale }, { translateY: y - cy * scale }, { scale }],
         },
         eased('transform', 620),
+        hidden && { display: 'none' },
       ]}
     >
       {children}

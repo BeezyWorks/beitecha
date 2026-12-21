@@ -2,6 +2,7 @@ import { QRCode } from '@beezyworks/design'
 import {
   addDays,
   gregorianToHebrew,
+  hebrewDateText,
   noticeCategory,
   nusachNotes,
   occasionsBetween,
@@ -14,15 +15,18 @@ import {
   type Notice,
   type NoticeLink,
   type Schedule,
+  weekdayOf,
 } from '@beitecha/engine'
+import { ChevronLeft, ChevronRight } from 'lucide-react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
 import { useZmanimList } from '@/features/luach/zmanimShown'
-import { occasionList, rememberedHeading, yahrzeitList } from '@/features/luach/remembered'
+import { occasionList, rememberedHeading } from '@/features/luach/remembered'
 import { holy } from '../setup'
-import { INK, keyStyle, SIDE, web } from './look'
+import { Key } from './Key'
+import { INK, SIDE, web } from './look'
 import { byTime, rowStates, TimeRow, useRows, Words, type Row } from './parts'
 import { words } from './words'
 
@@ -30,6 +34,8 @@ export interface PanelProps {
   schedule: Schedule
   /** Today and the days after. */
   days: DaySchedule[]
+  /** This week from its Sunday, then next week. */
+  weeks: DaySchedule[]
   minutes: Minutes
   /** The room between the top of the ground and the tabs. */
   height: number
@@ -57,46 +63,74 @@ function Scroller({ children, label }: { children: React.ReactNode; label: strin
   )
 }
 
-/** The week to pick a day from, starting today. */
-function DayStrip({
-  days,
+/** The picked day of this week or next, and the day itself: today until another is tapped. */
+function usePicked(days: DaySchedule[], weeks: DaySchedule[]) {
+  const today = days[0]
+  const [date, setDate] = useState<DateString>()
+  const day = weeks.find((d) => d.date === date) ?? today
+  return { day, today, isToday: day.date === today.date, pick: setDate }
+}
+
+/** A week to pick a day from, Sunday on the far left in either language, with an arrow to the other week. */
+function WeekStrip({
+  weeks,
   picked,
+  today,
   onPick,
 }: {
-  days: DaySchedule[]
-  picked: number
-  onPick: (i: number) => void
+  weeks: DaySchedule[]
+  picked: DateString
+  today: DateString
+  onPick: (date: DateString) => void
 }) {
   const t = useT()
+  const [next, setNext] = useState(() => weeks.findIndex((d) => d.date === picked) >= 7)
+  const shown = weeks.slice(next ? 7 : 0, next ? 14 : 7)
+  const Arrow = next ? ChevronLeft : ChevronRight
   return (
     <View
       accessibilityRole="tablist"
-      style={{ flexDirection: 'row', gap: 10, paddingHorizontal: SIDE - 16, height: STRIP_H - 14 }}
+      style={[
+        { flexDirection: 'row', gap: 8, paddingHorizontal: SIDE - 16, height: STRIP_H - 14 },
+        web({ direction: 'ltr' }),
+      ]}
     >
-      {days.slice(0, 7).map((d, i) => {
-        const on = i === picked
+      {shown.map((d) => {
+        const on = d.date === picked
         return (
-          <Pressable
+          <Key
             key={d.date}
+            on={on}
             accessibilityRole="tab"
             aria-selected={on}
             accessibilityLabel={`${t.weekday(d.weekday)}, ${t.date(d.date)}`}
-            onPress={() => onPick(i)}
-            style={({ pressed }) => [
-              { flex: 1, alignItems: 'center', justifyContent: 'center' },
-              ...keyStyle(on, pressed),
-              { borderRadius: 16 },
-            ]}
+            onPress={() => onPick(d.date)}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 16 }}
           >
-            <Words size={20} color={on ? INK.onKey : INK.soft}>
-              {t.weekdayShort(d.weekday)}
-            </Words>
-            <Words size={30} bold color={on ? INK.onKey : INK.text}>
-              {Number(d.date.slice(8))}
-            </Words>
-          </Pressable>
+            {(lit) => (
+              <View style={{ alignItems: 'center', opacity: !lit && d.date < today ? 0.5 : 1 }}>
+                <Words size={20} color={lit ? INK.onKey : INK.soft}>
+                  {t.weekdayShort(d.weekday)}
+                </Words>
+                <Words size={30} bold color={lit ? INK.onKey : INK.text}>
+                  {Number(d.date.slice(8))}
+                </Words>
+              </View>
+            )}
+          </Key>
         )
       })}
+      <Key
+        accessibilityRole="button"
+        accessibilityLabel={next ? 'This week' : 'Next week'}
+        onPress={() => {
+          setNext(!next)
+          onPick(next ? today : weeks[7].date)
+        }}
+        style={{ width: 56, alignItems: 'center', justifyContent: 'center', borderRadius: 16 }}
+      >
+        {(lit) => <Arrow size={34} color={lit ? INK.onKey : INK.text} strokeWidth={2} />}
+      </Key>
     </View>
   )
 }
@@ -111,7 +145,8 @@ export function omerDay(date: DateString): number | undefined {
 /** What a day is: its holidays, the week's parsha, the Omer. `jewish` leaves out the civil holidays. */
 /** "יא טבת תשפז": the Hebrew date without its geresh and gershayim. */
 export const hebrewDate = (day: Pick<DaySchedule, 'hebrew'>) =>
-  day.hebrew.he.replace(/[\u05f3\u05f4"'’”]/g, '')
+  day.hebrew.he.replace(PUNCTUATION, '')
+const PUNCTUATION = /[\u05f3\u05f4"'’”]/g
 
 /** Which day of Chanukah it is; 0 = the day before. */
 export function chanukahDay(date: DateString): number | undefined {
@@ -152,42 +187,46 @@ export function useDayTitles() {
  * is only said by day waits for morning.
  */
 export function useNotes(schedule: Schedule) {
-  const t = useT()
-  const w = words(t.lang)
+  // Always in Hebrew, as they're said.
+  const w = words('he')
   return (day: DaySchedule, evening = false): string[] => {
     const omer = omerDay(day.date)
     return [
       ...(omer ? [w.omer(omer)] : []),
       ...nusachNotes(day, !!schedule.settings.location.israel)
         .filter((n) => !evening || !n.day)
-        .map((n) => t.text(n.text)),
+        .map((n) => n.text.he ?? n.text.en),
     ]
   }
 }
 
-/** Side by side, wrapping to a second line when there are many. */
+/** A chip each, right to left, wrapping to a second line when there are many. */
 export function Notes({
   notes,
-  size = 25,
+  size = 24,
   center,
 }: {
   notes: string[]
   size?: number
   center?: boolean
 }) {
-  const s = notes.join('').length > 52 ? size * 0.84 : size
+  const t = useT()
+  const s = notes.join('').length > 46 ? size * 0.82 : size
   return (
     <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        justifyContent: center ? 'center' : 'flex-start',
-        columnGap: 26,
-      }}
+      style={[
+        {
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          // The row runs right to left, so its end is the left.
+          justifyContent: center ? 'center' : t.rtl ? 'flex-start' : 'flex-end',
+          gap: 8,
+        },
+        web({ direction: 'rtl' }),
+      ]}
     >
       {notes.map((n) => (
-        <View key={n} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: INK.gold }} />
+        <View key={n} style={{ borderRadius: 99, paddingHorizontal: 14, backgroundColor: INK.key }}>
           <Words size={s} color={INK.text} lines={1}>
             {n}
           </Words>
@@ -199,17 +238,17 @@ export function Notes({
 
 /** Room for the day's name, and for what's different in its davening. */
 const headingHeight = (notes: string[]) =>
-  notes.length ? (notes.join('').length > 60 ? 176 : 150) : 112
+  notes.length ? (notes.join('').length > 46 ? 188 : 154) : 112
 
 /** The picked day by name, with its Hebrew date across from it and what it is underneath. */
 function DayHeading({
   day,
-  picked,
+  today,
   height,
   notes,
 }: {
   day: DaySchedule
-  picked: number
+  today: DateString
   height: number
   notes: string[]
 }) {
@@ -219,7 +258,11 @@ function DayHeading({
     <View style={{ height, paddingHorizontal: SIDE, justifyContent: 'center' }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 20 }}>
         <Words size={38} bold lines={1}>
-          {picked === 0 ? t.s.today : picked === 1 ? t.s.tomorrow : t.dayTitle(day)}
+          {day.date === today
+            ? t.s.today
+            : day.date === addDays(today, 1)
+              ? t.s.tomorrow
+              : t.dayTitle(day)}
         </Words>
         <Words size={34} bold lines={1}>
           {hebrewDate(day)}
@@ -237,11 +280,10 @@ function DayHeading({
   )
 }
 
-export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
+export function LuachPanel({ schedule, days, weeks, minutes, height }: PanelProps) {
   const t = useT()
   const rowsOf = useRows()
-  const [picked, setPicked] = useState(0)
-  const day = days[picked] ?? days[0]
+  const { day, today, isToday, pick } = usePicked(days, weeks)
   const list = useZmanimList(day)
   const listed: Row[] = list.map((z) => rowsOf.zman(z.id, z.minutes, z.name))
   const special = specialZmanim(startOfWeek(day.date), schedule.settings)
@@ -254,27 +296,26 @@ export function LuachPanel({ schedule, days, minutes, height }: PanelProps) {
   ]
     .sort(byTime)
     .map((r) => ({ ...r, zman: false }))
-  const states = rowStates(rows, picked === 0 ? minutes : null)
+  const states = rowStates(rows, isToday ? minutes : null)
   const notes = useNotes(schedule)(day)
   const heading = headingHeight(notes)
   const h = rowHeight(rows.length, height - PAD_TOP - STRIP_H - heading - 24)
   // Where now is among them: between the last one past and the next.
   const n = states.indexOf('next')
-  const now =
-    picked > 0
-      ? undefined
-      : n < 0
-        ? rows.length
-        : n === 0
-          ? 0
-          : n -
-            1 +
-            (minutes - rows[n - 1].minutes!) / Math.max(1, rows[n].minutes! - rows[n - 1].minutes!)
+  const now = !isToday
+    ? undefined
+    : n < 0
+      ? rows.length
+      : n === 0
+        ? 0
+        : n -
+          1 +
+          (minutes - rows[n - 1].minutes!) / Math.max(1, rows[n].minutes! - rows[n - 1].minutes!)
   const y = (i: number) => h * (i + 0.5)
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
-      <DayStrip days={days} picked={picked} onPick={setPicked} />
-      <DayHeading day={day} picked={picked} height={heading} notes={notes} />
+      <WeekStrip weeks={weeks} picked={day.date} today={today.date} onPick={pick} />
+      <DayHeading day={day} today={today.date} height={heading} notes={notes} />
       <Scroller key={day.date} label={words(t.lang).luach}>
         {/* The dial's ring, unrolled: the day runs down it, gold as far as now. */}
         <View style={{ position: 'absolute', left: SIDE + 12, top: 0 }}>
@@ -376,13 +417,12 @@ export function useTefilaRows() {
   }
 }
 
-export function TefilaPanel({ schedule, days, minutes, height }: PanelProps) {
+export function TefilaPanel({ schedule, days, weeks, minutes, height }: PanelProps) {
   const t = useT()
   const rowsFor = useTefilaRows()
-  const [picked, setPicked] = useState(0)
-  const day = days[picked] ?? days[0]
+  const { day, today, isToday, pick } = usePicked(days, weeks)
   const rows = rowsFor(day)
-  const states = rowStates(rows, picked === 0 ? minutes : null)
+  const states = rowStates(rows, isToday ? minutes : null)
   const notes = useNotes(schedule)(day)
   const heading = headingHeight(notes)
   const h = Math.max(
@@ -391,8 +431,8 @@ export function TefilaPanel({ schedule, days, minutes, height }: PanelProps) {
   )
   return (
     <View style={{ flex: 1, paddingTop: PAD_TOP }}>
-      <DayStrip days={days} picked={picked} onPick={setPicked} />
-      <DayHeading day={day} picked={picked} height={heading} notes={notes} />
+      <WeekStrip weeks={weeks} picked={day.date} today={today.date} onPick={pick} />
+      <DayHeading day={day} today={today.date} height={heading} notes={notes} />
       <Scroller key={day.date} label={words(t.lang).tefila}>
         {rows.length === 0 && (
           <Words size={27} color={INK.soft}>
@@ -607,15 +647,41 @@ export function useNews(
     .filter((x) => x.items.length)
   const unfiled = plain.filter((n) => !noticeCategory(settings, n))
   const until = (n = 7) => addDays(today.date, n - 1)
+  // This week's yahrzeits, Sunday through Shabbos, a day at a time.
+  const sunday = startOfWeek(today.date)
+  const kept = show('yahrzeits')
+    ? yahrzeitsBetween(schedule.yahrzeits, sunday, addDays(sunday, 6))
+    : []
+  const yahrzeitDays = [...new Set(kept.map((y) => y.date))].map((date): NewsBlock => {
+    const names = kept
+      .filter((y) => y.date === date)
+      .map(({ yahrzeit }) => ({
+        id: yahrzeit.id,
+        name: t.yahrzeitNames(yahrzeit, settings.yahrzeits?.names).join(', '),
+      }))
+    return {
+      key: `yahrzeits:${date}`,
+      chars: names.reduce((sum, n) => sum + n.name.length, 0),
+      node: (
+        <View style={{ paddingBottom: 22 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 12 }}>
+            <Words size={27} bold color={INK.gold}>
+              {hebrewDateText(date, 'he').replace(PUNCTUATION, '')}
+            </Words>
+            <Words size={24} color={INK.gold}>
+              {t.weekday(weekdayOf(date))}
+            </Words>
+          </View>
+          {names.map((n) => (
+            <Words key={n.id} size={32}>
+              {n.name}
+            </Words>
+          ))}
+        </View>
+      ),
+    }
+  })
   const lists = [
-    ...(show('yahrzeits')
-      ? [
-          yahrzeitList(
-            yahrzeitsBetween(schedule.yahrzeits, today.date, until(settings.yahrzeits?.days)),
-            settings.yahrzeits,
-          ),
-        ]
-      : []),
     ...(show('birthdays')
       ? [
           occasionList(
@@ -721,6 +787,10 @@ export function useNews(
     ...items(t.noticeKind('condolence'), of('condolence')),
     ...items(t.s.announcements, unfiled, true),
     ...filed.flatMap(({ c, items: list }) => items(t.text(c.name), list)),
+    ...section(
+      settings.yahrzeits?.title ? t.text(settings.yahrzeits.title) : w.yahrzeitsThisWeek,
+      yahrzeitDays,
+    ),
     ...lists.flatMap((l) => {
       const heading = rememberedHeading(t, l)
       return section(
@@ -779,25 +849,29 @@ export function NewsPanel({
             contentContainerStyle={{ gap: 12, paddingHorizontal: SIDE - 16, paddingBottom: 16 }}
           >
             {headings.map((b) => (
-              <Pressable
-                key={b.key}
-                accessibilityRole="button"
-                accessibilityLabel={b.heading}
-                onLayout={(e) => (lefts.current[b.key] = e.nativeEvent.layout.x)}
-                onPress={() => {
-                  setAt(b.key)
-                  scroller.current?.scrollTo({ y: tops.current[b.key] ?? 0, animated: true })
-                }}
-                style={({ pressed }) => [
-                  { height: 62, justifyContent: 'center', paddingHorizontal: 22 },
-                  ...keyStyle(b.key === here, pressed),
-                  { borderRadius: 16 },
-                ]}
-              >
-                <Words size={23} bold color={b.key === here ? INK.onKey : INK.text}>
-                  {b.heading}
-                </Words>
-              </Pressable>
+              <View key={b.key} onLayout={(e) => (lefts.current[b.key] = e.nativeEvent.layout.x)}>
+                <Key
+                  on={b.key === here}
+                  accessibilityRole="button"
+                  accessibilityLabel={b.heading}
+                  onPress={() => {
+                    setAt(b.key)
+                    scroller.current?.scrollTo({ y: tops.current[b.key] ?? 0, animated: true })
+                  }}
+                  style={{
+                    height: 62,
+                    justifyContent: 'center',
+                    paddingHorizontal: 22,
+                    borderRadius: 16,
+                  }}
+                >
+                  {(lit) => (
+                    <Words size={23} bold color={lit ? INK.onKey : INK.text}>
+                      {b.heading}
+                    </Words>
+                  )}
+                </Key>
+              </View>
             ))}
           </ScrollView>
         </View>

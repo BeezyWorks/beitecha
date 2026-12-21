@@ -1,4 +1,5 @@
 import {
+  addDays,
   specialZmanim,
   startOfWeek,
   type DaySchedule,
@@ -8,16 +9,18 @@ import {
   type Notice,
   type Schedule,
 } from '@beitecha/engine'
-import { BookOpen, Clock, Megaphone, Sunrise, X } from 'lucide-react-native'
+import { BookOpen, Clock, Home as HomeIcon, Megaphone, Sunrise } from 'lucide-react-native'
 import React, { useEffect, useRef, useState } from 'react'
-import { Pressable, Text, View, type TextStyle } from 'react-native'
+import { Text, View } from 'react-native'
 
 import { useT } from '@/features/luach/language'
+import { useDays } from '@/features/luach/useDays'
 import { useZmanimList } from '@/features/luach/zmanimShown'
 import { blockOn, holy } from '../setup'
 import { Dial, DialPlace, type DialSize } from './Dial'
 import { HolyPages } from './HolyPages'
 import { headlines } from './headlines'
+import { Key } from './Key'
 import { holyDay, isLocked } from './lock'
 import {
   DIAL,
@@ -26,7 +29,6 @@ import {
   HOLY_H,
   FACE_BOLD,
   INK,
-  keyStyle,
   PINNED_H,
   SIDE,
   TABS_H,
@@ -85,6 +87,8 @@ export function Frame({ schedule, setup, days, minutes, height: whole, initialTa
   const [tab, setTab] = useState<Tab | null>(initialTab ?? null)
   const open = locked ? null : tab
   const root = useRef<View>(null)
+  // This week from its Sunday, and next week: what the day keys pick from.
+  const weeks = useDays(schedule, startOfWeek(today.date), 14)
 
   useEffect(() => {
     if (locked) setTab(null)
@@ -127,6 +131,7 @@ export function Frame({ schedule, setup, days, minutes, height: whole, initialTa
   const panel = {
     schedule,
     days: days.slice(1),
+    weeks,
     minutes,
     height: height - HEADER_H - TABS_H,
   }
@@ -134,7 +139,8 @@ export function Frame({ schedule, setup, days, minutes, height: whole, initialTa
   const links = (setup.links ?? []).filter(
     (l) => /^https:\/\/\S+\.\S+/.test(l.url) && t.text(l.title),
   )
-  const size: DialSize = open ? 'corner' : locked ? 'holy' : 'full'
+  const size = open ? 'corner' : locked ? 'holy' : 'full'
+  const dial: DialSize = locked ? 'holy' : 'full'
 
   return (
     <View
@@ -152,14 +158,14 @@ export function Frame({ schedule, setup, days, minutes, height: whole, initialTa
     >
       {urgent.length > 0 && <Banner notices={urgent} onHeight={setBannerH} />}
       <View style={{ height }}>
-        <DialPlace size={size}>
+        <DialPlace size={dial} hidden={!!open}>
           <Dial
             day={today}
             minutes={minutes}
             hebrewDay={hebrewDay.hebrew.day}
             next={minyan?.minutes ?? undefined}
             fastEnds={today.tags.includes('fast') ? today.zmanim.fastEnds : undefined}
-            small={size !== 'full'}
+            small={locked}
           />
         </DialPlace>
         <Heading
@@ -264,7 +270,8 @@ function Heading({
   notes: string[]
   fast?: Fast
   minutes: Minutes
-  size: DialSize
+  /** `corner` = at the top of an open page. */
+  size: DialSize | 'corner'
   onClose: () => void
 }) {
   const t = useT()
@@ -397,7 +404,7 @@ function Heading({
         style={[
           ...layer(size === 'corner'),
           {
-            left: 232,
+            left: SIDE,
             right: SIDE - 8,
             height: HEADER_H,
             flexDirection: 'row',
@@ -417,19 +424,15 @@ function Heading({
             {civil}
           </Words>
         </View>
-        <Pressable
+        <Key
           accessibilityRole="button"
-          accessibilityLabel="Close"
+          accessibilityLabel="Home"
           disabled={size !== 'corner'}
           onPress={onClose}
-          style={({ pressed }) => [
-            { width: 76, height: 76, alignItems: 'center', justifyContent: 'center' },
-            ...keyStyle(false, pressed),
-            { borderRadius: 38 },
-          ]}
+          style={{ width: 88, height: 88, alignItems: 'center', justifyContent: 'center' }}
         >
-          <X size={36} color={INK.text} strokeWidth={2} />
-        </Pressable>
+          {(lit) => <HomeIcon size={42} color={lit ? INK.onKey : INK.text} strokeWidth={2} />}
+        </Key>
       </View>
     </>
   )
@@ -703,22 +706,25 @@ function TabBar({ open, onPress }: { open: Tab | null; onPress: (k: Tab) => void
       {TABS.map(({ key, Icon }) => {
         const on = key === open
         return (
-          <Pressable
+          <Key
             key={key}
+            on={on}
+            toggles
             accessibilityRole="tab"
             aria-selected={on}
             accessibilityLabel={w[key]}
             onPress={() => onPress(key)}
-            style={({ pressed }) => [
-              { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-              ...keyStyle(on, pressed),
-            ]}
+            style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 }}
           >
-            <Icon size={42} color={on ? INK.onKey : INK.text} strokeWidth={1.75} />
-            <Words size={20.5} bold color={on ? INK.onKey : INK.text} lines={1}>
-              {w[key]}
-            </Words>
-          </Pressable>
+            {(lit) => (
+              <>
+                <Icon size={42} color={lit ? INK.onKey : INK.text} strokeWidth={1.75} />
+                <Words size={20.5} bold color={lit ? INK.onKey : INK.text} lines={1}>
+                  {w[key]}
+                </Words>
+              </>
+            )}
+          </Key>
         )
       })}
     </View>

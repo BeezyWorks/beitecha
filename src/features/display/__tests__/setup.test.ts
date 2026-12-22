@@ -32,6 +32,14 @@ describe('isAsleep', () => {
     expect(isAsleep('auto', day(), h(3))).toBe(false)
     expect(isAsleep('auto', day(null), h(3))).toBe(false)
   })
+  it('stays on longer after the last event when asked, past midnight too', () => {
+    const after = h(3)
+    expect(isAsleep('auto', d, h(22) + 29, { after })).toBe(false)
+    expect(isAsleep('auto', d, h(22) + 30, { after })).toBe(true)
+    const late = { after, yesterday: day(h(22)) }
+    expect(isAsleep('auto', d, 59, late)).toBe(false)
+    expect(isAsleep('auto', d, h(1), late)).toBe(true)
+  })
   it('is never asleep when off', () => expect(isAsleep('off', d, h(2))).toBe(false))
   it('takes set hours, wrapping past midnight', () => {
     const night = { from: h(22), to: h(5) }

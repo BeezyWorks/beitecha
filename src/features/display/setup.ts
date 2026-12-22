@@ -34,6 +34,8 @@ const HOUR = 60
 const DAY = 24 * HOUR
 /** How long the screen stays on after the last event, and comes on before the first. */
 export const SLEEP_MARGIN = HOUR
+/** A touch frame stays on longer after the last event. */
+export const FRAME_SLEEP_AFTER = 3 * HOUR
 
 const timed = (day: Pick<DaySchedule, 'events'>) =>
   day.events.flatMap((e) => (!e.cancelled && e.minutes !== null ? [e.minutes] : []))
@@ -43,17 +45,23 @@ export function isAsleep(
   sleep: DisplaySetup['sleep'],
   day: Pick<DaySchedule, 'events'>,
   minutes: Minutes,
+  /** `after` the last event; `yesterday`, so that a late night's time on can run past midnight. */
+  {
+    after = SLEEP_MARGIN,
+    yesterday,
+  }: { after?: Minutes; yesterday?: Pick<DaySchedule, 'events'> } = {},
 ): boolean {
   if (sleep === 'off') return false
   if (sleep && sleep !== 'auto') {
     const { from, to } = sleep
     return from <= to ? minutes >= from && minutes < to : minutes >= from || minutes < to
   }
-  // Auto: quiet from an hour after the last event until an hour before the first (of the next day, i.e. the
+  // Auto: quiet from `after` the last event until an hour before the first (of the next day, i.e. the
   // morning side of the same clock). A day with nothing on it never sleeps.
   const times = timed(day)
   if (!times.length) return false
-  return minutes >= Math.max(...times) + SLEEP_MARGIN || minutes < Math.min(...times) - SLEEP_MARGIN
+  if (yesterday && minutes < Math.max(...timed(yesterday)) + after - DAY) return false
+  return minutes >= Math.max(...times) + after || minutes < Math.min(...times) - SLEEP_MARGIN
 }
 
 /** An OLED panel orbits this many canvas px from where it started. */

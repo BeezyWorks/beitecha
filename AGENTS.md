@@ -165,7 +165,7 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
 - **Display setups** (`settings.displays`, `display/setup.ts`): each at `/<slug>/display/<id>` (`/<slug>/display` is the
   first, or a default landscape one): landscape 1280×720 or portrait 720×1280, blocks on or off (the rest reflow),
   Shabbos focus (the Shabbos list takes the main place from Thursday night), theme, screen type and sleep (default
-  `auto`: black from an hour after the day's last event to an hour before the next day's first). Today hides past
+  `auto`: black from an hour after the day's last event, three on a touch frame, to an hour before the next day's first). Today hides past
   events but one just started, and pages what doesn't fit rather than shrinking it.
 - **Touch frame** (a display setup with `kind: 'frame'`, `display/frame/`): a small upright touch screen (a digital
   picture frame) at the same `/<slug>/display/<id>`, always `WIDTH` across and as tall as the screen's shape. The day is a

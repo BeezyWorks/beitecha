@@ -9,7 +9,7 @@ import { LanguageProvider, makeT } from '@/features/luach/language'
 import { ZmanimShown } from '@/features/luach/zmanimShown'
 import { useDays } from '@/features/luach/useDays'
 import type { ShulFeed } from '@/lib/api'
-import { driftFor, isAsleep } from '../setup'
+import { driftFor, FRAME_SLEEP_AFTER, isAsleep } from '../setup'
 import { useDisplayUpkeep } from '../useDisplayUpkeep'
 import { Frame } from './Frame'
 import { isHeld, isLocked } from './lock'
@@ -54,7 +54,11 @@ export function FrameDisplay({
     const timer = setTimeout(() => setAwake(false), WAKE_MS)
     return () => clearTimeout(timer)
   }, [awake])
-  const asleep = known && isAsleep(setup.sleep, days[1], minutes) && (locked || !awake)
+  const sleeping = isAsleep(setup.sleep, days[1], minutes, {
+    after: FRAME_SLEEP_AFTER,
+    yesterday: days[0],
+  })
+  const asleep = known && sleeping && (locked || !awake)
 
   const { settings } = feed.schedule
   const t = makeT(settings.language, settings.timeFormat, settings.names)

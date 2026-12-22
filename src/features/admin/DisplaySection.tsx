@@ -415,7 +415,7 @@ function SetupCard({
             ? 'The screen stays on all night.'
             : typeof sleep === 'object'
               ? 'The screen goes fully black for these hours.'
-              : 'The screen goes fully black an hour after the day’s last minyan, until an hour before the next day’s first.'}{' '}
+              : `The screen goes fully black ${frame ? 'three hours' : 'an hour'} after the day’s last minyan, until an hour before the next day’s first.`}{' '}
           The display keeps checking in while it sleeps.
           {frame && ' On a weekday a touch wakes it for two minutes.'}
         </Text>

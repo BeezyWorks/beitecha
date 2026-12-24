@@ -51,6 +51,7 @@ public class Kiosk extends Activity {
       turnUpright();
       adb.apply();
       firewall();
+      WifiLog.tick(Kiosk.this);
       checks.postDelayed(this, CHECK_MS);
     }
   };
@@ -100,6 +101,7 @@ public class Kiosk extends Activity {
       @Override
       public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
         if (!request.isForMainFrame()) return;
+        Log.w("BeitechaNet", "page failed: " + error.getDescription());
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(() -> web.loadUrl(loaded), RETRY_MS);
       }

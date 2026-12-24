@@ -40,6 +40,9 @@ case "$1" in
     ;;
   # ADB restarts when this changes: wait for it, so that whatever comes next finds the frame.
   remote) send remote "$2"; sleep 5; adb wait-for-device ;;
+  wifilog)
+    adb shell "su 0 sh -c 'cd /data/local/tmp; for f in wifi.log.1 wifi.log wifi-events.log*; do [ -f \$f ] && { echo \"##### \$f\"; cat \$f; }; done'"
+    ;;
   remove)
     send firewall no
     send lock no
@@ -47,5 +50,5 @@ case "$1" in
     adb uninstall "$PKG"
     adb shell pm enable net.frameo.frame
     ;;
-  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remote yes|no | firewall yes|no | remove"; exit 1 ;;
+  *) echo "usage: setup.sh install | wifi SSID PASSWORD | url URL | flip yes|no | lock | unlock | pin 1234 | remote yes|no | firewall yes|no | wifilog | remove"; exit 1 ;;
 esac

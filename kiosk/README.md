@@ -18,6 +18,12 @@ locked, back by itself after a restart. Built with the Android command line tool
 `flip yes` if it hangs the other way up. `pin 1234` changes the ADB password. `unlock` gives Frameo back beside it;
 `remove` uninstalls and restores Frameo.
 
+## When it won't join a network
+
+`setup.sh wifilog` prints what the frame saw: the system's Wi-Fi messages, and every 30 seconds while off the
+network, the saved networks' state and every access point in range. It survives restarts. The frame forgets the
+time without a network, so go by order and uptime.
+
 ## ADB over Wi-Fi
 
 Hold the top right corner for 3 seconds, enter the password (4135), "Turn on", then `adb connect <address>:5555`.

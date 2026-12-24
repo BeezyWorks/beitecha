@@ -20,4 +20,19 @@ final class Root {
       return false;
     }
   }
+
+  /** What the command printed, or nothing if it couldn't run. */
+  static String read(String command) {
+    try {
+      Process process = new ProcessBuilder("/system/xbin/su", "0", "sh", "-c", command).start();
+      StringBuilder out = new StringBuilder();
+      byte[] buffer = new byte[4096];
+      for (int n; (n = process.getInputStream().read(buffer)) > 0; ) out.append(new String(buffer, 0, n, "UTF-8"));
+      process.waitFor();
+      return out.toString();
+    } catch (Exception e) {
+      Log.w("BeitechaFrame", "su " + command, e);
+      return "";
+    }
+  }
 }

@@ -189,7 +189,7 @@ Baderech apps (Halacha/Mikros BaDerech, the Siddur): those are for individuals o
   no times rather than wrong ones. `?at=2026-12-25T16:30` pretends a time. Its look is its own (`look.ts`), the one
   place besides the listed components with raw colors. The admin's preview draws the same `Frame` from the draft.
 - **The frame's kiosk** (`kiosk/`, see its README): a tiny Android app (no Gradle) that shows the frame display locked
-  and full screen on a Frameo picture frame, with a hidden ADB-over-Wi-Fi button. It reads Shabbos from the page
+  and full screen on a Frameo picture frame, with a hidden menu (Wi-Fi, rotation, ADB over Wi-Fi). It reads Shabbos from the page
   (`touch-action: none` in `Frame.tsx`), so keep that or change both.
 - **Display upkeep** (`useDisplayUpkeep`): heartbeat every 5 min (capped at 20 displays per shul), wake lock, hidden
   cursor, reload when the shul's day rolls over, drift against burn-in (hourly 1px; OLED orbits 12px).

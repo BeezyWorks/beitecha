@@ -15,7 +15,7 @@ locked, back by itself after a restart. Built with the Android command line tool
    kiosk/setup.sh lock
    ```
 
-`flip yes` if it hangs the other way up. `pin 1234` changes the ADB password. `unlock` gives Frameo back beside it;
+`flip yes` if it hangs the other way up (or rotate it from the hidden menu). `pin 1234` changes the menu's password. `unlock` gives Frameo back beside it;
 `remove` uninstalls and restores Frameo.
 
 ## When it won't join a network
@@ -24,16 +24,20 @@ locked, back by itself after a restart. Built with the Android command line tool
 network, the saved networks' state and every access point in range. It survives restarts. The frame forgets the
 time without a network, so go by order and uptime.
 
-## ADB over Wi-Fi
+## The hidden menu
 
-Hold the top right corner for 3 seconds, enter the password (4135), "Turn on", then `adb connect <address>:5555`.
-Off again after 30 minutes. Nothing happens on Shabbos or Yom Tov (the app asks the page whether it takes touch).
-The frame checks ADB keys, so allow a new computer over USB first.
+Hold the top right corner of the picture for 3 seconds and enter the password (4135). Nothing happens on Shabbos
+or Yom Tov (the app asks the page whether it takes touch).
+
+- **Wi-Fi**: pick a network in range (or type a hidden one's name) and its password.
+- **Rotate screen**: a quarter turn each time, remembered.
+- **ADB over Wi-Fi**: then `adb connect <address>:5555`. Off again after 30 minutes. The frame checks ADB keys,
+  so allow a new computer over USB first.
 
 ## Remote access
 
 `kiosk/setup.sh remote yes` leaves ADB listening, with a firewall that answers only over Tailscale (`tun+`). The
-corner button still opens it to the local Wi-Fi for 30 minutes.
+hidden menu still opens it to the local Wi-Fi for 30 minutes.
 
 Set up Tailscale first: install the APK from pkgs.tailscale.com, sign in with a one-time auth key tagged `tag:kiosk`
 (Accounts → ⋮ → Use an auth key; the tailnet policy lets that tag start no connections), turn off "Use Tailscale

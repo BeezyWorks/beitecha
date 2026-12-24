@@ -12,8 +12,8 @@ import android.net.wifi.WifiManager;
  */
 final class WifiLog {
   private static final String DIR = "/data/local/tmp/";
-  /** The network last written down as connected; null while off. */
-  private static String joined;
+  /** The saved network last written down as connected; -1 while off. */
+  private static int joined = -1;
 
   private WifiLog() {}
 
@@ -21,9 +21,9 @@ final class WifiLog {
     WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     WifiInfo info = wifi.getConnectionInfo();
     boolean on = info != null && info.getSupplicantState() == SupplicantState.COMPLETED && info.getIpAddress() != 0;
-    String now = on ? info.getSSID() : null;
+    int now = on ? info.getNetworkId() : -1;
     // On the same network as last time: nothing to say.
-    boolean snapshot = now == null || !now.equals(joined);
+    boolean snapshot = now == -1 || now != joined;
     joined = now;
     new Thread(() -> Root.run(script(snapshot))).start();
   }

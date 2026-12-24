@@ -14,7 +14,7 @@ public class Setup extends BroadcastReceiver {
   public void onReceive(Context context, Intent intent) {
     SharedPreferences.Editor prefs = Kiosk.prefs(context).edit();
     if (intent.hasExtra("url")) prefs.putString("url", intent.getStringExtra("url"));
-    if (intent.hasExtra("flip")) prefs.putBoolean("flip", intent.getStringExtra("flip").equals("yes"));
+    if (intent.hasExtra("flip")) prefs.putInt("rotation", intent.getStringExtra("flip").equals("yes") ? 1 : 3);
     if (intent.hasExtra("lock")) prefs.putBoolean("lock", intent.getStringExtra("lock").equals("yes"));
     if (intent.hasExtra("remote")) prefs.putBoolean("remote", intent.getStringExtra("remote").equals("yes"));
     if (intent.hasExtra("firewall")) prefs.putBoolean("firewall", intent.getStringExtra("firewall").equals("yes"));
@@ -25,7 +25,7 @@ public class Setup extends BroadcastReceiver {
   }
 
   /** Remembered beside the networks already known; Android joins whichever is in range. */
-  private void addNetwork(Context context, String ssid, String password) {
+  static boolean addNetwork(Context context, String ssid, String password) {
     WifiManager wifi = (WifiManager) context.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     WifiConfiguration network = new WifiConfiguration();
     network.SSID = "\"" + ssid + "\"";
@@ -39,5 +39,6 @@ public class Setup extends BroadcastReceiver {
       wifi.reconnect();
     }
     Log.i("BeitechaFrame", (id >= 0 ? "added Wi-Fi " : "could not add Wi-Fi ") + ssid);
+    return id >= 0;
   }
 }

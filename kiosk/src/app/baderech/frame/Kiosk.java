@@ -40,6 +40,7 @@ public class Kiosk extends Activity {
   private final Handler checks = new Handler();
   private final Handler corner = new Handler();
   private AdbPanel adb;
+  private Menu menu;
   /** The corner was held long enough: the page must not see the rest of this touch. */
   private boolean swallow;
 
@@ -48,7 +49,7 @@ public class Kiosk extends Activity {
     @Override
     public void run() {
       lock(prefs(Kiosk.this).getBoolean("lock", false));
-      turnUpright();
+      turnScreen();
       adb.apply();
       firewall();
       WifiLog.tick(Kiosk.this);
@@ -71,6 +72,7 @@ public class Kiosk extends Activity {
     WebView.setWebContentsDebuggingEnabled(true); // reachable only over adb
     adb = new AdbPanel(this);
     adb.off(); // never left open by an earlier run
+    menu = new Menu(this, adb);
     start();
     checks.postDelayed(check, 5_000);
   }
@@ -134,9 +136,7 @@ public class Kiosk extends Activity {
   /** Brings the screen in line with the settings; safe to call again and again. */
   void apply() {
     SharedPreferences prefs = prefs(this);
-    setRequestedOrientation(prefs.getBoolean("flip", false)
-        ? ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
-        : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+    setRequestedOrientation(ORIENTATIONS[rotation()]);
     String url = prefs.getString("url", null);
     if (url != null && !url.equals(loaded)) {
       loaded = url;
@@ -147,15 +147,35 @@ public class Kiosk extends Activity {
     firewall();
   }
 
+  /** By quarter turns from how the panel is wired (landscape); upright on a frame is 3. */
+  private static final int[] ORIENTATIONS = {
+    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+    ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+    ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+  };
+
+  private int rotation() {
+    return prefs(this).getInt("rotation",
+        prefs(this).getBoolean("flip", false) ? Surface.ROTATION_90 : Surface.ROTATION_270);
+  }
+
+  /** A quarter turn more, from the menu. */
+  void rotate() {
+    prefs(this).edit().putInt("rotation", (rotation() + 1) % 4).commit();
+    apply();
+    handler.postDelayed(this::turnScreen, 500);
+  }
+
   /**
    * After a boot the firmware ignores which way the app and the settings ask for, until the setting
    * changes; and the frame's sensor would turn the picture with it. So pin it, and nudge it if needed.
    */
-  private void turnUpright() {
-    int wanted = prefs(this).getBoolean("flip", false) ? Surface.ROTATION_90 : Surface.ROTATION_270;
+  private void turnScreen() {
+    int wanted = rotation();
     if (getWindowManager().getDefaultDisplay().getRotation() == wanted) return;
-    Root.run("settings put system accelerometer_rotation 0; settings put system user_rotation 0; sleep 1; "
-        + "settings put system user_rotation " + wanted);
+    Root.run("settings put system accelerometer_rotation 0; settings put system user_rotation " + (wanted + 1) % 4
+        + "; sleep 1; settings put system user_rotation " + wanted);
   }
 
   private void firewall() {
@@ -215,14 +235,14 @@ public class Kiosk extends Activity {
   @Override
   public void onBackPressed() {}
 
-  /** Holding the top right corner for three seconds opens the ADB panel. */
+  /** Holding the top right corner for three seconds opens the hidden menu. */
   @Override
   public boolean dispatchTouchEvent(MotionEvent event) {
     boolean inCorner = event.getX() > web.getWidth() * 0.75f && event.getY() < web.getHeight() * 0.12f;
     switch (event.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
         swallow = false;
-        if (inCorner) corner.postDelayed(this::openAdbPanel, HOLD_MS);
+        if (inCorner) corner.postDelayed(this::openMenu, HOLD_MS);
         break;
       case MotionEvent.ACTION_MOVE:
         if (!inCorner) corner.removeCallbacksAndMessages(null);
@@ -234,7 +254,7 @@ public class Kiosk extends Activity {
   }
 
   /** Nothing on Shabbos and Yom Tov: the page says so by taking no touch (Frame.tsx). */
-  private void openAdbPanel() {
+  private void openMenu() {
     web.evaluateJavascript("!!document.querySelector('[style*=\"touch-action: none\"]')", held -> {
       Log.i("BeitechaFrame", "corner held, page locked: " + held);
       if ("true".equals(held)) return;
@@ -242,7 +262,7 @@ public class Kiosk extends Activity {
       super.dispatchTouchEvent(cancel);
       cancel.recycle();
       swallow = true;
-      adb.show();
+      menu.open();
     });
   }
 }
